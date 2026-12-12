@@ -1416,6 +1416,7 @@
     <string name="ai_fix_setup_hint">Fix with AI needs AI turned on with your own Gemini API key: Settings → AI. It only ever proposes changes — you review and approve each field before anything is applied.</string>
     <string name="ai_fix_working">Asking AI for fixes…</string>
     <string name="ai_fix_no_suggestions">AI couldn\'t suggest any fixes for this one.</string>
+    <string name="ai_fix_timed_out">AI took too long to answer, so the request was stopped. Nothing was changed — you can try again.</string>
     <string name="ai_fix_review_title">AI suggestions</string>
     <string name="ai_fix_current">Current: %1$s</string>
     <string name="ai_fix_suggested">Suggested: %1$s</string>

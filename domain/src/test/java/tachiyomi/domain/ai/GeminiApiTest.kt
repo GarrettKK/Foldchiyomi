@@ -4,10 +4,15 @@
  */
 package tachiyomi.domain.ai
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -21,6 +26,9 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class GeminiApiTest {
     private val requests = mutableListOf<Request>()
@@ -49,7 +57,7 @@ class GeminiApiTest {
         }.build()
 
     @Test
-    fun `model selection is preserved and credentials never enter the request URL`() {
+    fun `model selection is preserved and credentials never enter the request URL`() = runBlocking {
         val api = GeminiApi(client { 200 to success })
         val response = api.generateText("A quote: \"hello\"\nNext line", " fixture-key ", " models/gemini-3.6-flash ")
         assertEquals("gemini-3.6-flash", response.model)
@@ -70,7 +78,7 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `restricted saved legacy model falls back to a supported current model`() {
+    fun `restricted saved legacy model falls back to a supported current model`() = runBlocking {
         val api = GeminiApi(
             client { request ->
                 if (request.url.encodedPath.contains("gemini-2.5-flash:")) 404 to "{}" else 200 to success
@@ -87,7 +95,7 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `automatic selection tries each current fallback once`() {
+    fun `automatic selection tries each current fallback once`() = runBlocking {
         val api = GeminiApi(
             client { request ->
                 if (request.url.encodedPath.contains(GeminiModels.DEFAULT)) 404 to "{}" else 200 to success
@@ -98,10 +106,10 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `connection test reports selected model failure without testing another model`() {
+    fun `connection test reports selected model failure without testing another model`() = runBlocking {
         val api = GeminiApi(client { 404 to "{}" })
         val failure = assertThrows(GeminiApiException::class.java) {
-            api.testConnection("fixture-key", "gemini-3.6-flash")
+            runBlocking { api.testConnection("fixture-key", "gemini-3.6-flash") }
         }
         assertEquals(404, failure.statusCode)
         assertTrue(failure.message!!.contains("choose Automatic"))
@@ -109,11 +117,11 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `authentication failures stop immediately and do not expose error response secrets`() {
+    fun `authentication failures stop immediately and do not expose error response secrets`() = runBlocking {
         val api = GeminiApi(client { 403 to """{"error":{"message":"fixture-secret"}}""" })
         val failure =
             assertThrows(GeminiApiException::class.java) {
-                api.generateText("Fixture", "fixture-secret", "gemini-3.6-flash")
+                runBlocking { api.generateText("Fixture", "fixture-secret", "gemini-3.6-flash") }
             }
         assertEquals(403, failure.statusCode)
         assertFalse(failure.message!!.contains("fixture-secret"))
@@ -121,24 +129,24 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `rate limits stop rather than switching models to retry quota`() {
+    fun `rate limits stop rather than switching models to retry quota`() = runBlocking {
         val api = GeminiApi(client { 429 to "{}" })
         val failure =
-            assertThrows(GeminiApiException::class.java) { api.generateText("Fixture", "fixture-key", "auto") }
+            assertThrows(GeminiApiException::class.java) { runBlocking { api.generateText("Fixture", "fixture-key", "auto") } }
         assertEquals(429, failure.statusCode)
         assertEquals(1, requests.count { it.method == "POST" })
     }
 
     @Test
-    fun `unavailable automatic models are each attempted once`() {
+    fun `unavailable automatic models are each attempted once`() = runBlocking {
         val api = GeminiApi(client { 404 to "{}" })
-        assertThrows(GeminiApiException::class.java) { api.generateText("Fixture", "fixture-key", "auto") }
+        assertThrows(GeminiApiException::class.java) { runBlocking { api.generateText("Fixture", "fixture-key", "auto") } }
         assertEquals(2, requests.count { it.method == "POST" })
         assertEquals(2, requests.filter { it.method == "POST" }.map { it.url }.distinct().size)
     }
 
     @Test
-    fun `thought parts are excluded while answer text parts are combined`() {
+    fun `thought parts are excluded while answer text parts are combined`() = runBlocking {
         val api = GeminiApi(
             client {
                 200 to
@@ -149,24 +157,24 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `blocked empty success is reported as failure`() {
+    fun `blocked empty success is reported as failure`() = runBlocking {
         val api = GeminiApi(client { 200 to """{"promptFeedback":{"blockReason":"SAFETY"}}""" })
-        assertThrows(IOException::class.java) { api.generateText("Fixture", "fixture-key", "auto") }
+        assertThrows(IOException::class.java) { runBlocking { api.generateText("Fixture", "fixture-key", "auto") } }
         assertEquals(1, requests.count { it.method == "POST" })
     }
 
     @Test
-    fun `future model IDs work without being rewritten and invalid paths are rejected before a request`() {
+    fun `future model IDs work without being rewritten and invalid paths are rejected before a request`() = runBlocking {
         val api = GeminiApi(client { 200 to success })
         assertEquals("gemini-future-flash", api.generateText("Fixture", "fixture-key", "gemini-future-flash").model)
         assertThrows(IllegalArgumentException::class.java) {
-            api.generateText("Fixture", "fixture-key", "../private?key=bad")
+            runBlocking { api.generateText("Fixture", "fixture-key", "../private?key=bad") }
         }
         assertEquals(1, requests.size)
     }
 
     @Test
-    fun `automatic does not request the old default when Google only lists another model`() {
+    fun `automatic does not request the old default when Google only lists another model`() = runBlocking {
         val api = GeminiApi(client(200 to catalog("gemini-3.6-flash")) { 200 to success })
         assertEquals("gemini-3.6-flash", api.generateText("Fixture", "fixture-key", "auto").model)
         assertEquals(1, requests.count { it.method == "GET" })
@@ -174,7 +182,7 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `catalog follows pages filters specialist models and deduplicates names`() {
+    fun `catalog follows pages filters specialist models and deduplicates names`() = runBlocking {
         val api = GeminiApi(
             client(catalogResponse = null) { request ->
                 assertEquals("1000", request.url.queryParameter("pageSize"))
@@ -203,7 +211,7 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `catalog cache is scoped to the credential and explicit refresh bypasses it`() {
+    fun `catalog cache is scoped to the credential and explicit refresh bypasses it`() = runBlocking {
         val api = GeminiApi(
             client(catalogResponse = null) { request ->
                 200 to
@@ -227,14 +235,14 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `empty catalog does not guess a model or send a generation request`() {
+    fun `empty catalog does not guess a model or send a generation request`() = runBlocking {
         val api = GeminiApi(client(200 to "{}") { 200 to success })
-        assertThrows(IOException::class.java) { api.generateText("Fixture", "fixture-key", "auto") }
+        assertThrows(IOException::class.java) { runBlocking { api.generateText("Fixture", "fixture-key", "auto") } }
         assertTrue(requests.all { it.method == "GET" })
     }
 
     @Test
-    fun `catalog authentication reports structured nonsecret diagnostics without inference`() {
+    fun `catalog authentication reports structured nonsecret diagnostics without inference`() = runBlocking {
         val api = GeminiApi(
             client(
                 403 to
@@ -245,7 +253,7 @@ class GeminiApiTest {
             },
         )
         val error =
-            assertThrows(GeminiApiException::class.java) { api.generateText("Fixture", "fixture-secret", "auto") }
+            assertThrows(GeminiApiException::class.java) { runBlocking { api.generateText("Fixture", "fixture-secret", "auto") } }
         assertTrue(error.message!!.contains("PERMISSION_DENIED"))
         assertTrue(error.message!!.contains("API_KEY_SERVICE_BLOCKED"))
         assertFalse(error.message!!.contains("fixture-secret"))
@@ -253,14 +261,14 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `repeated pagination tokens fail without an endless catalog loop`() {
+    fun `repeated pagination tokens fail without an endless catalog loop`() = runBlocking {
         val api = GeminiApi(client(catalogResponse = null) { 200 to """{"nextPageToken":"same"}""" })
-        assertThrows(IOException::class.java) { api.listTextModels("fixture-key") }
+        assertThrows(IOException::class.java) { runBlocking { api.listTextModels("fixture-key") } }
         assertEquals(2, requests.size)
     }
 
     @Test
-    fun `automatic connection test follows catalog based fallback and reports the model that answered`() {
+    fun `automatic connection test follows catalog based fallback and reports the model that answered`() = runBlocking {
         val api = GeminiApi(
             client { request ->
                 if (request.url.encodedPath.contains(GeminiModels.DEFAULT)) 503 to "{}" else 200 to success
@@ -272,7 +280,7 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `failed explicit refresh invalidates the cached model list`() {
+    fun `failed explicit refresh invalidates the cached model list`() = runBlocking {
         var allowed = true
         val api = GeminiApi(
             client(catalogResponse = null) { request ->
@@ -282,13 +290,13 @@ class GeminiApiTest {
         )
         api.listTextModels("fixture-key")
         allowed = false
-        assertThrows(GeminiApiException::class.java) { api.listTextModels("fixture-key", forceRefresh = true) }
-        assertThrows(GeminiApiException::class.java) { api.generateText("Fixture", "fixture-key", "auto") }
+        assertThrows(GeminiApiException::class.java) { runBlocking { api.listTextModels("fixture-key", forceRefresh = true) } }
+        assertThrows(GeminiApiException::class.java) { runBlocking { api.generateText("Fixture", "fixture-key", "auto") } }
         assertEquals(3, requests.size)
     }
 
     @Test
-    fun `catalog requests carry the key only in the x-goog-api-key header`() {
+    fun `catalog requests carry the key only in the x-goog-api-key header`() = runBlocking {
         val api = GeminiApi(client(catalogResponse = null) { 200 to catalog(GeminiModels.DEFAULT) })
         api.listTextModels("fixture-key")
         val request = requests.single()
@@ -300,7 +308,7 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `connection test carries the key only in the x-goog-api-key header`() {
+    fun `connection test carries the key only in the x-goog-api-key header`() = runBlocking {
         val api = GeminiApi(client { 200 to success })
         api.testConnection("fixture-key", "gemini-3.6-flash")
         val request = requests.single { it.method == "POST" }
@@ -311,7 +319,7 @@ class GeminiApiTest {
     }
 
     @Test
-    fun `key pasted with interior whitespace is normalized before it reaches the wire`() {
+    fun `key pasted with interior whitespace is normalized before it reaches the wire`() = runBlocking {
         val api = GeminiApi(client(catalogResponse = null) { request ->
             if (request.method == "GET") 200 to catalog(GeminiModels.DEFAULT) else 200 to success
         })
@@ -320,6 +328,40 @@ class GeminiApiTest {
         assertEquals(2, requests.size)
         assertTrue(requests.all { it.header("x-goog-api-key") == "fixturekey" })
         assertTrue(requests.all { it.header("Authorization") == null })
-        assertThrows(IllegalArgumentException::class.java) { api.listTextModels("  \n  ") }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { api.listTextModels("  \n  ") } }
+    }
+
+    @Test
+    fun `cancelling the awaiting coroutine cancels the in-flight call`() = runBlocking {
+        val started = CountDownLatch(1)
+        val captured = AtomicReference<Call>()
+        val transport = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                captured.set(chain.call())
+                started.countDown()
+                // Holds the call open; only the client's cancellation ends
+                // it early. The latch wait is a backstop so a cancellation
+                // regression fails the test instead of wedging the JVM.
+                CountDownLatch(1).await(10, TimeUnit.SECONDS)
+                throw IOException("blocked fixture released")
+            }
+            .build()
+        val api = GeminiApi(transport)
+        // On Dispatchers.IO: this thread blocks on the latch below, so the
+        // call must run elsewhere.
+        val job = async(Dispatchers.IO) { api.generateText("Fixture", "fixture-key", "gemini-3.6-flash") }
+        assertTrue(started.await(10, TimeUnit.SECONDS), "the request should start")
+        job.cancel()
+        job.join()
+        val call = captured.get()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!call.isCanceled() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertTrue(call.isCanceled(), "cancelling the coroutine must cancel the HTTP call")
+        assertTrue(
+            job.getCompletionExceptionOrNull() is CancellationException,
+            "a cancelled call must end as cancellation, not a result",
+        )
     }
 }
