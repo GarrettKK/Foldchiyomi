@@ -26,6 +26,7 @@ on:
       - remy/continue-*
       - remy/history-*
       - gemini/compose-*
+      - chore/gradle-wrapper-9.9.4
 
 
 jobs:
