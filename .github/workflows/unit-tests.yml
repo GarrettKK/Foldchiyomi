@@ -28,6 +28,7 @@ on:
       - remy/fix-with-ai-*
       - gemini/compose-*
       - chore/gradle-wrapper-9.9.4
+      - renovate/**
 
 
 jobs:
