@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.TravelExplore
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 

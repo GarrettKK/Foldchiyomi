@@ -87,6 +87,7 @@ import logcat.LogPriority
 import mihon.app.di.appGraph
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.adaptive.InkCurlWindowState
 import tachiyomi.source.local.isLocal

@@ -18,6 +18,7 @@ import eu.kanade.tachiyomi.ui.reader.upscale.JaNaiOperationPhase
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource

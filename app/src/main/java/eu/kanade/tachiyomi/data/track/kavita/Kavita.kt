@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.source.sourcePreferences
 import kotlinx.coroutines.runBlocking
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import java.security.MessageDigest
 import tachiyomi.domain.track.model.Track as DomainTrack

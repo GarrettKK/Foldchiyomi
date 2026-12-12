@@ -29,6 +29,7 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.tachiyomi.ui.diagnostics.SourceHealthState
 import tachiyomi.domain.diagnostics.SourceHealthCategory
 import tachiyomi.domain.diagnostics.SourceProbeOutcome
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource

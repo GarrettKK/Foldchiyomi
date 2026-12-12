@@ -35,6 +35,7 @@ import tachiyomi.domain.category.smart.SmartCategorizePlan
 import tachiyomi.domain.category.smart.SmartCategorizer
 import tachiyomi.domain.category.smart.SmartCategoryRule
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import kotlin.time.Duration.Companion.seconds
 

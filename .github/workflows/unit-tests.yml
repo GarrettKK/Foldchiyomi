@@ -27,6 +27,7 @@ on:
       - remy/history-*
       - remy/toolchain-*
       - remy/stage3-*
+      - remy/stage4-*
       - gemini/compose-*
       - chore/gradle-wrapper-9.9.4
 

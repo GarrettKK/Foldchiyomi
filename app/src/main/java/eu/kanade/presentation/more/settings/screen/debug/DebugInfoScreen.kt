@@ -16,6 +16,7 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.WebViewUtil
 import kotlinx.coroutines.guava.await
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 
 class DebugInfoScreen : Screen() {

@@ -6,6 +6,7 @@ import android.graphics.RectF
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.lang.invert
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 
 abstract class ViewerNavigation {

@@ -53,6 +53,7 @@ import eu.kanade.presentation.util.toDurationString
 import eu.kanade.tachiyomi.data.profile.ReaderAvatar
 import eu.kanade.tachiyomi.data.profile.ReaderProfile
 import eu.kanade.tachiyomi.data.profile.ReaderProfileStats
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource

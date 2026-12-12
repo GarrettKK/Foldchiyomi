@@ -8,6 +8,7 @@ import androidx.core.app.NotificationManagerCompat.IMPORTANCE_LOW
 import eu.kanade.tachiyomi.util.system.buildNotificationChannel
 import eu.kanade.tachiyomi.util.system.buildNotificationChannelGroup
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 
 /**

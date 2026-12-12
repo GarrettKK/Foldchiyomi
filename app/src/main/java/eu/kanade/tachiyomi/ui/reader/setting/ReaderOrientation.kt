@@ -9,6 +9,7 @@ import mihon.icons.materialsymbols.rounded.ScreenLockPortrait
 import mihon.icons.materialsymbols.rounded.ScreenRotation
 import mihon.icons.materialsymbols.rounded.StayCurrentLandscape
 import mihon.icons.materialsymbols.rounded.StayCurrentPortrait
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 
 enum class ReaderOrientation(

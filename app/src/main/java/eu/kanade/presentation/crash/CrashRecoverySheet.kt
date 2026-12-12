@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.crash.recovery.CrashRecoveryPolicy
 import eu.kanade.tachiyomi.crash.recovery.ReaderSessionSnapshot
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 

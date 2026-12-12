@@ -28,6 +28,7 @@ import tachiyomi.domain.ai.GEMINI_TEST_PROMPT
 import tachiyomi.domain.ai.GeminiApi
 import tachiyomi.domain.ai.forAiContext
 import tachiyomi.domain.ai.sendApprovedAiCall
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState

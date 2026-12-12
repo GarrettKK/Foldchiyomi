@@ -25,6 +25,7 @@ import mihon.app.shizuku.IShellInterface
 import mihon.app.shizuku.ShellInterface
 import rikka.shizuku.Shizuku
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 
 class ShizukuInstaller(private val service: Service) : Installer(service) {

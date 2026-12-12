@@ -48,6 +48,7 @@ import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.adaptive.LocalInkCurlWindowState
 import tachiyomi.presentation.core.i18n.stringResource
