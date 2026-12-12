@@ -38,7 +38,7 @@ class ExtensionStoreService(
         var updatedIndexUrl: String = indexUrl
         return try {
             val response = network.client.newCall(GET(updatedIndexUrl)).awaitSuccess()
-            val store = response.body.source().decompressIfGzipped().use { source ->
+            val store = response.body.source().decompressIfGzipped().useIndex { source ->
                 val networkStore = when (source.peek().readByte()) {
                     // "[..."
                     0x5B.toByte() -> run {
@@ -46,7 +46,7 @@ class ExtensionStoreService(
                             throw IllegalArgumentException("Provided legacy store url is not valid")
                         }
                         updatedIndexUrl = indexUrl.replace("/index.min.json", "/repo.json")
-                        network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().body.source().use {
+                        network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().body.source().decompressIfGzipped().useIndex {
                             json.decodeFromBufferedSource<NetworkLegacyExtensionRepo>(it)
                         }
                     }
@@ -80,7 +80,7 @@ class ExtensionStoreService(
         try {
             val extensions = if (store.extensionListUrl != null) {
                 val response = network.client.newCall(GET(store.extensionListUrl!!)).awaitSuccess()
-                response.body.source().decompressIfGzipped().use { source ->
+                response.body.source().decompressIfGzipped().useIndex { source ->
                     when (source.peek().readByte()) {
                         // "{..."
                         0x7B.toByte() -> json.decodeFromBufferedSource<NetworkExtensionStore.ExtensionList>(source)
@@ -92,7 +92,7 @@ class ExtensionStoreService(
                 }
             } else if (!store.isLegacy) {
                 val response = network.client.newCall(GET(store.indexUrl)).awaitSuccess()
-                response.body.source().decompressIfGzipped().use { source ->
+                response.body.source().decompressIfGzipped().useIndex { source ->
                     when (source.peek().readByte()) {
                         // "{..."
                         0x7B.toByte() -> json.decodeFromBufferedSource<NetworkExtensionStore>(source)
@@ -104,7 +104,7 @@ class ExtensionStoreService(
             } else {
                 val storeBaseUrl = store.indexUrl.removeSuffix("/repo.json")
                 val response = network.client.newCall(GET("$storeBaseUrl/index.min.json")).awaitSuccess()
-                response.body.source().use { source ->
+                response.body.source().decompressIfGzipped().useIndex { source ->
                     json.decodeFromBufferedSource<List<NetworkLegacyExtension>>(source)
                         .map { it.toAvailableExtension(store, storeBaseUrl) }
                 }
@@ -128,4 +128,12 @@ class ExtensionStoreService(
 
         return if (isGzip) gzip().buffer() else this
     }
+}
+
+internal const val MAX_INDEX_BYTES = 16L * 1024 * 1024
+
+// Bound the expanded payload before any parser (including JSON peek and fallback) sees it.
+internal inline fun <T> BufferedSource.useIndex(parse: (BufferedSource) -> T): T = use {
+    require(!it.request(MAX_INDEX_BYTES + 1)) { "Extension index exceeds 16 MiB" }
+    parse(it)
 }
