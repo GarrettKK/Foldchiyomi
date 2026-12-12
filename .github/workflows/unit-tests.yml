@@ -26,6 +26,7 @@ on:
       - remy/continue-*
       - remy/history-*
       - gemini/compose-*
+      - renovate/**
 
 
 jobs:
