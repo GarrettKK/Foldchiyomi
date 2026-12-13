@@ -10,6 +10,7 @@ import mihon.data.extension.service.MAX_INDEX_BYTES
 import mihon.data.extension.service.useIndex
 import mihon.domain.extension.model.ExtensionStore
 import okio.Buffer
+import okio.Source
 import okio.buffer
 import okio.gzip
 import org.junit.jupiter.api.Test
@@ -25,7 +26,7 @@ class ExtensionReliabilityTest {
             it.write(1)
         }
         shouldThrow<IllegalArgumentException> {
-            compressed.gzip().buffer().useIndex { error("Parser should never run") }
+            (compressed as Source).gzip().buffer().useIndex { error("Parser should never run") }
         }
     }
 
