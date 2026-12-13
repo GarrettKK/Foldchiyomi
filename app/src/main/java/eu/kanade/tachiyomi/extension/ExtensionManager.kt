@@ -41,6 +41,7 @@ import mihon.domain.extension.model.ExtensionStore
 import mihon.domain.extension.repository.ExtensionStoreRepository
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.model.StubSource
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap

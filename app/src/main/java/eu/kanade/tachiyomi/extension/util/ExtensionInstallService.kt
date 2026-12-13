@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.util.system.notificationBuilder
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 
 class ExtensionInstallService : Service() {

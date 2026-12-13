@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.notify
 import tachiyomi.core.common.i18n.pluralStringResource
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 
 @Inject

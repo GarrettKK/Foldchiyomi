@@ -32,6 +32,7 @@ import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat

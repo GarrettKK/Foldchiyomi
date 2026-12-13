@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.DevicePerformanceProfile
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.PerformanceProfileResolver
 import kotlinx.collections.immutable.toPersistentMap
 import mihon.app.di.appGraph
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState

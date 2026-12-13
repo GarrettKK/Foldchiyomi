@@ -12,6 +12,7 @@ import eu.kanade.presentation.more.diagnostics.DiagnosticsHubScreenContent
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toast
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.adaptive.LocalInkCurlWindowState
 

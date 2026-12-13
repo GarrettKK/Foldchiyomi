@@ -138,6 +138,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.MangaCover as MangaCoverModel
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.adaptive.AdaptiveListDetailPane
 import tachiyomi.presentation.core.components.adaptive.LocalInkCurlWindowState

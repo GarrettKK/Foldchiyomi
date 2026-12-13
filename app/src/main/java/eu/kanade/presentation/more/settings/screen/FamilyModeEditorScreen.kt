@@ -34,6 +34,7 @@ import mihon.icons.materialsymbols.rounded.Close
 import tachiyomi.domain.family.FamilyContentFilter
 import tachiyomi.domain.family.SourceClassification
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource

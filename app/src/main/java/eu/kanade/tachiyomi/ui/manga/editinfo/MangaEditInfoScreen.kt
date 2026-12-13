@@ -41,6 +41,7 @@ import tachiyomi.domain.ai.MangaMetadataProposal
 import tachiyomi.domain.ai.MangaMetadataSnapshot
 import tachiyomi.domain.ai.MetadataFixResult
 import tachiyomi.domain.manga.interactor.UpdateMangaUserEdits
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUserEdits

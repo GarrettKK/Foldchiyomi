@@ -18,6 +18,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.storage.service.StorageManager
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import java.io.IOException
 

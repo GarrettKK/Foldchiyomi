@@ -8,6 +8,7 @@ import dev.zacsweers.metro.SingleIn
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getEnum
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 
 @Inject

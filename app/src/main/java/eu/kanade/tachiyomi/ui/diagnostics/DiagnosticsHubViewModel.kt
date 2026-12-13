@@ -23,6 +23,7 @@ import tachiyomi.domain.ai.AiConsentDeclined
 import tachiyomi.domain.ai.AiDiagnosticsSummarizer
 import tachiyomi.domain.diagnostics.DiagnosticsReport
 import tachiyomi.domain.diagnostics.RepositoryFact
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.adaptive.InkCurlWindowState
 

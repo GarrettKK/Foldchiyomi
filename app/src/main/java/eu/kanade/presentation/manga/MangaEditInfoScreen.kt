@@ -42,6 +42,7 @@ import eu.kanade.tachiyomi.ui.manga.editinfo.MangaEditInfoScreen
 import eu.kanade.tachiyomi.ui.manga.editinfo.MangaEditInfoScreen.AiFixUiState
 import tachiyomi.domain.manga.model.MetadataField
 import tachiyomi.domain.manga.model.MetadataSuggestion
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.TextButton

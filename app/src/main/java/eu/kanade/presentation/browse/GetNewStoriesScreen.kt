@@ -73,6 +73,7 @@ import mihon.icons.materialsymbols.rounded.Search
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.adaptive.AdaptiveContentContainer
 import tachiyomi.presentation.core.components.adaptive.AdaptiveGridMath

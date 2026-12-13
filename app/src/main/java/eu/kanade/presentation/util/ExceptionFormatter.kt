@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.util.system.isOnline
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.data.source.NoResultsException
 import tachiyomi.domain.source.model.SourceNotInstalledException
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import java.net.UnknownHostException
 

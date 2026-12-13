@@ -1,6 +1,7 @@
 package eu.kanade.domain.ui.model
 
 import dev.icerock.moko.resources.StringResource
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 
 enum class AppTheme(val titleRes: StringResource?) {

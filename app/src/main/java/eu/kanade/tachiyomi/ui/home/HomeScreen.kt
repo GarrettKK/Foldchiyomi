@@ -93,6 +93,7 @@ import mihon.icons.materialsymbols.rounded.SwapCalls
 import soup.compose.material.motion.animation.materialFadeThroughIn
 import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.domain.history.model.HistoryWithRelations
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LocalModalOverlayTracker
 import tachiyomi.presentation.core.components.ModalOverlayTracker

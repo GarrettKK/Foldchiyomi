@@ -26,6 +26,7 @@ import eu.kanade.tachiyomi.ui.diagnostics.DiagnosticsHubState
 import tachiyomi.domain.diagnostics.DiagnosticCheck
 import tachiyomi.domain.diagnostics.DiagnosticCheckId
 import tachiyomi.domain.diagnostics.DiagnosticCheckStatus
+import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
