@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.model.SManga
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -27,6 +28,9 @@ import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.domain.family.FamilyModePreferences
 import tachiyomi.domain.manga.model.MetadataField
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class AiMetadataFixerTest {
 
@@ -71,6 +75,25 @@ class AiMetadataFixerTest {
                             .toResponseBody(),
                     )
                     .build()
+            }
+            .build()
+        val network = mockk<NetworkHelper> { every { client } returns OkHttpClient() }
+        val engine = CloudGeminiEngine(network, preferences, familyModeOff()).apply {
+            apiFactory = { GeminiApi(transport) }
+        }
+        return AiMetadataFixer(engine)
+    }
+
+    /** A fixer whose transport takes the request and then never answers. */
+    private fun blockingFixer(preferences: AiPreferences): AiMetadataFixer {
+        val transport = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                requests.add(chain.request())
+                // Holds the call open. Only the client's cancellation ends
+                // it early; the latch wait is a backstop so a cancellation
+                // regression fails the test instead of wedging the JVM.
+                CountDownLatch(1).await(10, TimeUnit.SECONDS)
+                throw IOException("blocked fixture released without answering")
             }
             .build()
         val network = mockk<NetworkHelper> { every { client } returns OkHttpClient() }
@@ -167,13 +190,17 @@ class AiMetadataFixerTest {
         }
     }
 
+    // runBlocking, not runTest: the fixture answers on real OkHttp threads,
+    // and runTest's virtual clock would fire the fix deadline before the
+    // real answer lands.
     @Test
-    fun `an approved request returns the proposal`() = runTest {
+    fun `an approved request returns the proposal`() = runBlocking {
         val aiFixer = fixer(
             preferences(enabled = true, key = "key"),
             """{"author": "Right Author", "status": "COMPLETED"}""",
         )
-        val proposal = aiFixer.propose(current, approveAll)
+        val result = aiFixer.propose(current, approveAll)
+        val proposal = (result as? MetadataFixResult.Success)?.proposal
         assertEquals("Right Author", proposal?.author)
         assertEquals(SManga.COMPLETED.toLong(), proposal?.status)
         assertEquals(1, requests.size)
@@ -181,15 +208,22 @@ class AiMetadataFixerTest {
     }
 
     @Test
-    fun `AI off returns null without prompting or sending`() = runTest {
+    fun `AI off returns Failed without prompting or sending`() = runTest {
         val aiFixer = fixer(preferences(enabled = false, key = ""), """{"author": "X"}""")
         var authorizeCalled = false
-        val proposal = aiFixer.propose(current) { _, _ ->
+        val result = aiFixer.propose(current) { _, _ ->
             authorizeCalled = true
             null
         }
-        assertNull(proposal)
+        assertEquals(MetadataFixResult.Failed, result)
         assertFalse(authorizeCalled)
         assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `a request that never answers times out instead of spinning forever`() = runTest {
+        val aiFixer = blockingFixer(preferences(enabled = true, key = "key"))
+        val result = aiFixer.propose(current, approveAll)
+        assertEquals(MetadataFixResult.TimedOut, result)
     }
 }
