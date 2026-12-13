@@ -34,6 +34,12 @@ on:
       - chore/gradle-wrapper-9.9.4
       - renovate/**
 
+# Least privilege: this workflow only reads the branch and runs tests.
+# Especially important now that renovate/** pushes trigger it — a
+# dependency bump's build code runs here, so no write token should be
+# sitting in the workspace while Gradle executes.
+permissions:
+  contents: read
 
 jobs:
   unit-tests:
@@ -41,6 +47,8 @@ jobs:
     steps:
       - name: Check out the branch
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 25
         uses: actions/setup-java@v6
