@@ -39,6 +39,7 @@ import tachiyomi.domain.ai.AiConsentDeclined
 import tachiyomi.domain.ai.AiMetadataFixer
 import tachiyomi.domain.ai.MangaMetadataProposal
 import tachiyomi.domain.ai.MangaMetadataSnapshot
+import tachiyomi.domain.ai.MetadataFixResult
 import tachiyomi.domain.manga.interactor.UpdateMangaUserEdits
 import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
@@ -324,15 +325,20 @@ class MangaEditInfoScreen(
             state.update { it.copy(aiFix = AiFixUiState.Working) }
             aiFixJob = viewModelScope.launch {
                 try {
-                    val proposal = aiMetadataFixer.propose(snapshot) { destination, prompt ->
+                    val result = aiMetadataFixer.propose(snapshot) { destination, prompt ->
                         remoteAiConsent.authorize(destination, prompt, MR.strings.ai_fix_consent_title)
                     }
                     state.update {
                         it.copy(
-                            aiFix = if (proposal == null || proposal.isEmpty) {
-                                AiFixUiState.NoSuggestions
-                            } else {
-                                AiFixUiState.Review(proposal, proposal.fields())
+                            aiFix = when (result) {
+                                is MetadataFixResult.Success ->
+                                    if (result.proposal.isEmpty) {
+                                        AiFixUiState.NoSuggestions
+                                    } else {
+                                        AiFixUiState.Review(result.proposal, result.proposal.fields())
+                                    }
+                                MetadataFixResult.TimedOut -> AiFixUiState.TimedOut
+                                MetadataFixResult.Failed -> AiFixUiState.NoSuggestions
                             },
                         )
                     }
@@ -420,6 +426,7 @@ class MangaEditInfoScreen(
         data object Working : AiFixUiState
         data object NeedsSetup : AiFixUiState
         data object NoSuggestions : AiFixUiState
+        data object TimedOut : AiFixUiState
 
         /** A proposal awaiting per-field approval; [selected] starts as every proposed field. */
         data class Review(

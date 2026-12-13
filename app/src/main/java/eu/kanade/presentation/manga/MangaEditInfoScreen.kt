@@ -376,6 +376,18 @@ fun MangaEditInfoScreen(
                 },
             )
         }
+        AiFixUiState.TimedOut -> {
+            AlertDialog(
+                onDismissRequest = onAiFixDismiss,
+                title = { Text(text = stringResource(MR.strings.ai_fix_with_ai)) },
+                text = { Text(text = stringResource(MR.strings.ai_fix_timed_out)) },
+                confirmButton = {
+                    TextButton(onClick = onAiFixDismiss) {
+                        Text(text = stringResource(MR.strings.action_ok))
+                    }
+                },
+            )
+        }
         is AiFixUiState.Review -> {
             AiFixReviewDialog(
                 state = state,
