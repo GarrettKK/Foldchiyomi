@@ -4,6 +4,7 @@
  */
 package tachiyomi.domain.ai
 
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -14,15 +15,20 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** The exact prompt used by [GeminiApi.testConnection]; shown verbatim in the consent dialog. */
 const val GEMINI_TEST_PROMPT = "Respond with 'OK'"
@@ -65,13 +71,23 @@ class GeminiApiException(val statusCode: Int, message: String) : IOException(mes
  * when the credential itself is what is broken.
  */
 class GeminiApi(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val baseUrl: HttpUrl = "https://generativelanguage.googleapis.com/v1beta/".toHttpUrl(),
 ) {
+    /**
+     * Every Gemini call runs on a copy of the supplied client with a
+     * per-call timeout. The base client's call timeout is two minutes,
+     * which — multiplied by the up-to-three-model fallback and catalog
+     * pagination — let a single AI request hang for many minutes.
+     */
+    private val client: OkHttpClient = client.newBuilder()
+        .callTimeout(AI_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
     private val json = Json { ignoreUnknownKeys = true }
 
     /** The catalog describes listed capability, not successful inference, quota or billing. */
-    fun listTextModels(apiKey: String, forceRefresh: Boolean = false): List<GeminiModel> {
+    suspend fun listTextModels(apiKey: String, forceRefresh: Boolean = false): List<GeminiModel> {
         val key = normalizeKey(apiKey)
         require(key.isNotBlank()) { "Gemini API key is not configured." }
         val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -92,7 +108,7 @@ class GeminiApi(
             val url = baseUrl.newBuilder().addPathSegment("models").addQueryParameter("pageSize", "1000")
                 .apply { pageToken?.let { addQueryParameter("pageToken", it) } }.build()
             val request = Request.Builder().url(url).header("x-goog-api-key", key).build()
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).awaitResponse().use { response ->
                 if (!response.isSuccessful) throw apiError(response.code, response.body.string(), null)
                 val body = json.parseToJsonElement(response.body.string()).jsonObject
                 for (item in body["models"]?.jsonArray.orEmpty()) {
@@ -118,13 +134,13 @@ class GeminiApi(
         return ranked
     }
 
-    fun generateText(prompt: String, apiKey: String, model: String, allowFallback: Boolean = true): GeminiText =
+    suspend fun generateText(prompt: String, apiKey: String, model: String, allowFallback: Boolean = true): GeminiText =
         generate(listOf(buildJsonObject { put("text", prompt) }), apiKey, model, allowFallback)
 
-    fun testConnection(apiKey: String, model: String): GeminiText =
+    suspend fun testConnection(apiKey: String, model: String): GeminiText =
         generateText(GEMINI_TEST_PROMPT, apiKey, model, allowFallback = GeminiModels.isAutomatic(model))
 
-    fun generateImageText(prompt: String, base64Image: String, apiKey: String, model: String): GeminiText = generate(
+    suspend fun generateImageText(prompt: String, base64Image: String, apiKey: String, model: String): GeminiText = generate(
         listOf(
             buildJsonObject { put("text", prompt) },
             buildJsonObject {
@@ -142,7 +158,7 @@ class GeminiApi(
         allowFallback = true,
     )
 
-    private fun generate(parts: List<JsonObject>, apiKey: String, rawModel: String, allowFallback: Boolean): GeminiText {
+    private suspend fun generate(parts: List<JsonObject>, apiKey: String, rawModel: String, allowFallback: Boolean): GeminiText {
         val key = normalizeKey(apiKey)
         require(key.isNotBlank()) { "Gemini API key is not configured." }
         val automatic = GeminiModels.isAutomatic(rawModel)
@@ -179,7 +195,7 @@ class GeminiApi(
                 .header("x-goog-api-key", key)
                 .post(body)
                 .build()
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).awaitResponse().use { response ->
                 if (!response.isSuccessful) {
                     val error = apiError(response.code, response.body.string(), model)
                     if (response.code !in listOf(404, 500, 503)) throw error
@@ -240,8 +256,37 @@ class GeminiApi(
     private data class CachedCatalog(val createdAt: Long, val models: List<GeminiModel>)
 
     companion object {
+        /** Per-call ceiling for every Gemini request; see the [client] note. */
+        private const val AI_CALL_TIMEOUT_SECONDS = 35L
+
         private val catalogCache = object : LinkedHashMap<CatalogKey, CachedCatalog>(8, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CatalogKey, CachedCatalog>?) = size > 8
         }
     }
+}
+
+/**
+ * Suspending OkHttp call: enqueues this call and resumes with its
+ * response. Cancelling the awaiting coroutine cancels the call itself,
+ * so a caller-side timeout or dismissal tears the request down — the
+ * blocking `execute()` this replaces ignored coroutine cancellation
+ * and ran to completion (or to the two-minute call timeout) regardless.
+ */
+private suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { cancel() }
+    enqueue(
+        object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isCancelled) return
+                cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                // If the awaiter was cancelled first, the resume is
+                // dropped by the continuation and the cancelled call's
+                // teardown discards the body unread.
+                cont.resume(response)
+            }
+        },
+    )
 }

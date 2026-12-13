@@ -4,6 +4,8 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -12,11 +14,13 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.domain.family.FamilyModePreferences
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class CloudGeminiEngineTest {
 
@@ -83,10 +87,30 @@ class CloudGeminiEngineTest {
 
     @Test
     fun `cloud engine preserves cancellation rather than returning an ordinary error`() {
-        val transport = fixtureClient { throw CancellationException("Fixture cancellation") }
+        // The transport takes the request and then never answers, so the
+        // only way out is the caller's cancellation — which must surface
+        // as CancellationException, not be swallowed into a Result failure.
+        val started = CountDownLatch(1)
+        val transport = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                requests.add(chain.request())
+                started.countDown()
+                CountDownLatch(1).await(10, TimeUnit.SECONDS)
+                throw IOException("blocked fixture released")
+            }
+            .build()
         val engine = engine(preferences(enabled = true, key = "fixture-key"), transport)
-        assertThrows(CancellationException::class.java) {
-            runBlocking { engine.generateText("Fixture") }
+        runBlocking {
+            // On Dispatchers.IO: this thread blocks on the latch below, so
+            // the request must run elsewhere.
+            val job = async(Dispatchers.IO) { engine.generateText("Fixture") }
+            assertTrue(started.await(10, TimeUnit.SECONDS), "the request should start")
+            job.cancel()
+            job.join()
+            assertTrue(
+                job.getCompletionExceptionOrNull() is CancellationException,
+                "cancellation must be preserved, not returned as an ordinary error",
+            )
         }
         assertEquals(1, requests.size)
     }

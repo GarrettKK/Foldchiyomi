@@ -9,6 +9,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -52,6 +54,18 @@ data class MangaMetadataProposal(
         if (genres != null) add(MetadataField.GENRE)
         if (status != null) add(MetadataField.STATUS)
     }
+}
+
+/** The outcome of an [AiMetadataFixer.propose] request. */
+sealed interface MetadataFixResult {
+    /** The model answered; [proposal] is empty when it suggested no change. */
+    data class Success(val proposal: MangaMetadataProposal) : MetadataFixResult
+
+    /** The request did not answer within the fix deadline; nothing was applied. */
+    data object TimedOut : MetadataFixResult
+
+    /** AI is unavailable or the request failed; nothing was applied. */
+    data object Failed : MetadataFixResult
 }
 
 const val METADATA_FIX_INSTRUCTIONS = """
@@ -186,25 +200,35 @@ class AiMetadataFixer(
     }
 
     /**
-     * Asks the AI for a proposal for [current]. Returns null when AI is
-     * unavailable or the engine fails; an empty proposal when the answer
-     * holds no usable change. Throws [AiConsentDeclined] when the user
-     * declines the consent prompt — in that case nothing was sent.
+     * Asks the AI for a proposal for [current]: [MetadataFixResult.Success]
+     * with the parsed proposal (empty when the answer holds no usable
+     * change), [MetadataFixResult.Failed] when AI is unavailable or the
+     * engine fails, and [MetadataFixResult.TimedOut] when the request
+     * does not answer within [PROPOSE_TIMEOUT_MS]. The deadline covers
+     * only the network phase — the time the user spends on the consent
+     * prompt does not count against it — and when it fires, the
+     * underlying HTTP call is cancelled rather than left running.
+     * Throws [AiConsentDeclined] when the user declines the consent
+     * prompt — in that case nothing was sent.
      */
-    suspend fun propose(current: MangaMetadataSnapshot, authorize: AuthorizeAiContext): MangaMetadataProposal? {
-        if (!engine.isAvailable) return null
+    suspend fun propose(current: MangaMetadataSnapshot, authorize: AuthorizeAiContext): MetadataFixResult {
+        if (!engine.isAvailable) return MetadataFixResult.Failed
         return try {
             val text = sendApprovedAiContext(
                 destination = GEMINI_DESTINATION,
                 prompt = buildPrompt(current),
                 authorize = authorize,
-                send = { rendered -> engine.generateText(rendered).getOrThrow() },
+                send = { rendered ->
+                    withTimeout(PROPOSE_TIMEOUT_MS) { engine.generateText(rendered).getOrThrow() }
+                },
             )
-            parseProposal(text, current)
+            MetadataFixResult.Success(parseProposal(text, current))
+        } catch (e: TimeoutCancellationException) {
+            MetadataFixResult.TimedOut
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            null
+            MetadataFixResult.Failed
         }
     }
 
@@ -232,6 +256,8 @@ class AiMetadataFixer(
     }
 
     private companion object {
+        /** Ceiling for one fix request's network phase; see [propose]. */
+        const val PROPOSE_TIMEOUT_MS = 30_000L
         const val MAX_DESCRIPTION_LENGTH = 4000
         const val MAX_GENRES = 25
         val STATUS_RANGE = SManga.UNKNOWN.toLong()..SManga.ON_HIATUS.toLong()
