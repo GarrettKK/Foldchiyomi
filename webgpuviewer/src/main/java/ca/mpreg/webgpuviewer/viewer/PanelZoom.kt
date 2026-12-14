@@ -69,18 +69,17 @@ internal object PanelZoom {
         )
     }
 
-    /** The gutters of [map]: paper reachable from the page's edges, one flag per map pixel. */
-    private fun gutters(map: InkMap): BooleanArray {
+    /** The gutters of [map]: paper reachable from the page's edges, cached per [InkMap]. */
+    private fun gutters(map: InkMap): BooleanArray = BubbleDetectionCache.getOrComputeGutters(map) {
         val w = map.width
         val h = map.height
         val luma = map.luma
-        fun paper(i: Int) = (luma[i].toInt() and 0xFF) >= PAPER
         val gutter = BooleanArray(w * h)
         val queue = IntArray(w * h)
         var head = 0
         var tail = 0
         fun reach(i: Int) {
-            if (!gutter[i] && paper(i)) {
+            if (!gutter[i] && (luma[i].toInt() and 0xFF) >= PAPER) {
                 gutter[i] = true
                 queue[tail++] = i
             }
@@ -102,23 +101,20 @@ internal object PanelZoom {
             if (py > 0) reach(i - w)
             if (py < h - 1) reach(i + w)
         }
-        return gutter
+        gutter
     }
 
     /**
      * The page cut into panels in reading order, as rectangles (x0, y0, x1, y1; x1 and y1
-     * exclusive) that between them cover the whole map. An XY-cut: the page is split along
-     * every gutter that crosses it top to bottom or side to side, each piece is split again
-     * the other way, and so on until nothing crosses. Bands read top to bottom; pieces across
-     * a band read right to left where [rightToLeft], else left to right. A page with no
-     * crossing gutter is one piece.
+     * exclusive) that between them cover the whole map. Cached per [InkMap] & direction.
      */
-    fun panelOrder(map: InkMap, rightToLeft: Boolean): List<IntArray> {
-        val gutter = gutters(map)
-        val out = ArrayList<IntArray>()
-        cut(gutter, map.width, 0, 0, map.width, map.height, horizontal = true, depth = 0, rightToLeft, out)
-        return out
-    }
+    fun panelOrder(map: InkMap, rightToLeft: Boolean): List<IntArray> =
+        BubbleDetectionCache.getOrComputePanels(map, rightToLeft) {
+            val gutter = gutters(map)
+            val out = ArrayList<IntArray>()
+            cut(gutter, map.width, 0, 0, map.width, map.height, horizontal = true, depth = 0, rightToLeft, out)
+            out
+        }
 
     private fun cut(
         gutter: BooleanArray, w: Int, x0: Int, y0: Int, x1: Int, y1: Int,
@@ -220,15 +216,21 @@ internal object PanelZoom {
             if (px > x1) x1 = px
             if (py < y0) y0 = py
             if (py > y1) y1 = py
-            for (n in intArrayOf(
-                if (px > 0) i - 1 else -1,
-                if (px < w - 1) i + 1 else -1,
-                if (py > 0) i - w else -1,
-                if (py < h - 1) i + w else -1,
-            )) {
-                if (n < 0 || inside[n] || gutter[n]) continue
-                inside[n] = true
-                queue[tail++] = n
+            if (px > 0) {
+                val n = i - 1
+                if (!inside[n] && !gutter[n]) { inside[n] = true; queue[tail++] = n }
+            }
+            if (px < w - 1) {
+                val n = i + 1
+                if (!inside[n] && !gutter[n]) { inside[n] = true; queue[tail++] = n }
+            }
+            if (py > 0) {
+                val n = i - w
+                if (!inside[n] && !gutter[n]) { inside[n] = true; queue[tail++] = n }
+            }
+            if (py < h - 1) {
+                val n = i + w
+                if (!inside[n] && !gutter[n]) { inside[n] = true; queue[tail++] = n }
             }
         }
         val count = tail

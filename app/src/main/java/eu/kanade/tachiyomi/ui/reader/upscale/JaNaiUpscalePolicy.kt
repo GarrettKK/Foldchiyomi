@@ -137,6 +137,44 @@ object JaNaiUpscalePolicy {
         return ((srcRgba + dstRgba + tileWorkspace) / BYTES_PER_MIB).toInt() + runtimeOverheadMiB
     }
 
+    const val LIGHTWEIGHT_MODEL_MAX_MIB = 4
+    const val CONSTRAINED_ADAPTIVE_PEAK_RAM_MIB = 220
+
+    /**
+     * Selects a tile size tuned to both hardware RAM budget and model footprint:
+     * - Heavy MangaJaNai (34 MiB) keeps the device's base ceiling (256 px on 6 GB constrained)
+     *   to cap activation RAM cleanly.
+     * - Lightweight SPAN_S color models (~832 KiB, 72 ops) benefit heavily from 512 px tiles
+     *   (Colab T4: 175.2 ms @ 512 px vs 689.2 ms @ 256 px — 3.93x speedup from 3x fewer tiles)
+     *   and stay well below 220 MiB peak RAM even on 6 GB tablets, so they step up when safe.
+     * - Small pages below the ceiling are clamped to one multiple-of-16 tile to minimize padding.
+     */
+    fun selectAdaptiveTileSize(
+        width: Int,
+        height: Int,
+        variant: JaNaiModelVariant,
+        budget: DevicePerformanceBudget,
+    ): Int {
+        val baseTile = budget.artCnnTileSize.coerceIn(192, 512)
+        val ceiling = if (!variant.isColorModel || variant.approxWeightsMiB > LIGHTWEIGHT_MODEL_MAX_MIB) {
+            baseTile
+        } else if (budget.tier != DevicePerformanceTier.CONSTRAINED) {
+            512
+        } else {
+            when {
+                estimatePeakRamMiB(width, height, 512, variant) <= CONSTRAINED_ADAPTIVE_PEAK_RAM_MIB -> 512
+                estimatePeakRamMiB(width, height, 384, variant) <= CONSTRAINED_ADAPTIVE_PEAK_RAM_MIB -> 384
+                else -> baseTile
+            }
+        }
+        val maxSide = maxOf(width, height)
+        val singleTileNeeded = maxSide + TILE_OVERLAP_PX * 2
+        if (singleTileNeeded <= ceiling) {
+            return (((singleTileNeeded + 15) / 16) * 16).coerceIn(192, ceiling)
+        }
+        return ceiling
+    }
+
     fun evaluatePage(
         width: Int,
         height: Int,
@@ -155,7 +193,12 @@ object JaNaiUpscalePolicy {
             return JaNaiUpscaleDecision.Skip(JaNaiSkipReason.EXCEEDS_RAM_BUDGET)
         }
         val variant = selectModelVariant(height = height, isGrayscale = isGrayscale)
-        val tileSize = budget.artCnnTileSize.coerceIn(192, 512)
+        val tileSize = selectAdaptiveTileSize(
+            width = width,
+            height = height,
+            variant = variant,
+            budget = budget,
+        )
         val tiles = estimateTileCount(width, height, tileSize)
         val peakRamMiB = estimatePeakRamMiB(width, height, tileSize, variant)
         return JaNaiUpscaleDecision.Upscale(

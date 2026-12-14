@@ -241,6 +241,7 @@ class JaNaiPageUpscalerPipelineTest {
     fun `odd-both-axes 273x291 and sub-tile 100x73 pages stitch exact 2x pixels with zero sentinel leaks`() {
         verifyTiled2xUpscale(width = 273, height = 291, budget = constrainedBudget, grayscale = false)
         verifyTiled2xUpscale(width = 100, height = 73, budget = constrainedBudget, grayscale = false)
+        verifyTiled2xUpscale(width = 513, height = 529, budget = constrainedBudget, grayscale = false)
     }
 
     private fun verifyTiled2xUpscale(
@@ -265,11 +266,17 @@ class JaNaiPageUpscalerPipelineTest {
 
         val modelDir = File(tempDir, "stitch-${width}x$height").apply { mkdirs() }
         val seenShapes = CopyOnWriteArrayList<Pair<Int, Int>>()
+        val policyDecision = JaNaiUpscalePolicy.evaluatePage(
+            width = width,
+            height = height,
+            isGrayscale = grayscale,
+            budget = budget,
+        ).shouldBeInstanceOf<JaNaiUpscaleDecision.Upscale>()
         val expectedTiles = computeExpectedTiles(
             width = width,
             height = height,
-            tileSize = budget.artCnnTileSize.coerceIn(192, 512),
-            overlap = JaNaiUpscalePolicy.TILE_OVERLAP_PX,
+            tileSize = policyDecision.tileSize,
+            overlap = policyDecision.overlapPx,
         )
         val verifier = Nearest2xVerifier(
             injectMarginSentinels = true,
@@ -694,6 +701,90 @@ class JaNaiPageUpscalerPipelineTest {
     }
 
     @Test
+    fun `direct RGBA mode skips synchronous PNG encode and redundant decodeBounds then persists cache asynchronously`() {
+        val modelDir = File(tempDir, "direct-rgba-models").apply { mkdirs() }
+        val cacheDir = File(tempDir, "direct-rgba-cache")
+        val cache = JaNaiUpscaledPageCache(cacheDir, maxSizeBytes = 16L * 1024L * 1024L)
+        val runtime = FakeOrtRuntime(OnnxJavaType.FLOAT16, OnnxJavaType.FLOAT16, Nearest2xVerifier(false))
+        val gateEncode = CountDownLatch(1)
+        val encodeCount = AtomicInteger(0)
+        val codec = FakeBitmapCodec(
+            width = 64,
+            height = 64,
+            pixels = IntArray(64 * 64) { (0xFF shl 24) or (190 shl 16) or (90 shl 8) or 45 },
+            onEncodePng = {
+                gateEncode.await(3, TimeUnit.SECONDS)
+                encodeCount.incrementAndGet()
+            },
+        )
+        val upscaler = JaNaiPageUpscaler(
+            modelLookup = FakeModelLookup(modelDir, setOf(JaNaiModelVariant.ILLUSTRATION_V3_SPAN_S_DENOISE)),
+            upscaledPageCache = cache,
+            coordinator = null,
+            bitmapCodec = codec,
+            ortRuntime = runtime,
+        )
+
+        val identity = JaNaiPageIdentity(sourceId = 2L, mangaId = 108L, chapterKey = "id:77", pageIndex = 1)
+        val rawPng = buildMinimalPng(includeActl = false, includeCicpPq = false)
+
+        val directOutcome = upscaler.maybeUpscaleBytes(
+            pageIdentity = identity,
+            rawBytes = rawPng,
+            budget = constrainedBudget,
+            sourceHint = JaNaiSourceMetadataHint(width = 64, height = 64),
+            skipSynchronousPngEncode = true,
+        ).shouldBeInstanceOf<JaNaiUpscaleOutcome.Upscaled>()
+
+        directOutcome.fromCache shouldBe false
+        directOutcome.bytes.size shouldBe 0
+        directOutcome.rgbaPixels?.size shouldBe (128 * 128)
+        directOutcome.outputWidth shouldBe 128
+        directOutcome.outputHeight shouldBe 128
+        codec.decodeBoundsCalls shouldBe 0
+        codec.decodeRgbaCalls shouldBe 1
+        encodeCount.get() shouldBe 0
+
+        gateEncode.countDown()
+        kotlinx.coroutines.runBlocking {
+            upscaler.awaitPendingCacheWritesForTest()
+        }
+        encodeCount.get() shouldBe 1
+
+        val cachedOutcome = upscaler.maybeUpscaleBytes(
+            pageIdentity = identity,
+            rawBytes = rawPng,
+            budget = constrainedBudget,
+            sourceHint = JaNaiSourceMetadataHint(width = 64, height = 64),
+            skipSynchronousPngEncode = true,
+        ).shouldBeInstanceOf<JaNaiUpscaleOutcome.Upscaled>()
+        cachedOutcome.fromCache shouldBe true
+        cachedOutcome.rgbaPixels shouldBe null
+        (cachedOutcome.bytes.isNotEmpty()) shouldBe true
+        runtime.runCalls shouldBe 1
+    }
+
+    @Test
+    fun `argbToDirectRgbaBuffer writes tightly packed RGBA8 bytes in LITTLE_ENDIAN direct ByteBuffer`() {
+        val sample = intArrayOf(
+            (0x7F shl 24) or (0x12 shl 16) or (0x34 shl 8) or 0x56,
+            (0xFF shl 24) or (0xD9 shl 16) or (0x3A shl 8) or 0x1E,
+        )
+        val buf = JaNaiPageUpscaler.argbToDirectRgbaBuffer(sample)
+        buf.isDirect shouldBe true
+        buf.order() shouldBe ByteOrder.LITTLE_ENDIAN
+        buf.position() shouldBe 0
+        buf.remaining() shouldBe 8
+
+        val bytes = ByteArray(8)
+        buf.get(bytes)
+        bytes shouldBe byteArrayOf(
+            0x12.toByte(), 0x34.toByte(), 0x56.toByte(), 0x7F.toByte(),
+            0xD9.toByte(), 0x3A.toByte(), 0x1E.toByte(), 0xFF.toByte(),
+        )
+    }
+
+    @Test
     fun `missing weights pre-check and bounds check prevent unnecessary decoding and call order recycles before ORT`() {
         val emptyDir = File(tempDir, "no-weights").apply { mkdirs() }
         val noModelCodec = CountingStubCodec()
@@ -779,9 +870,9 @@ class JaNaiPageUpscalerPipelineTest {
     fun `cooperative cancellation mid-tile and mid-run calls RunOptions setTerminate and avoids UAF`() {
         val modelDir = File(tempDir, "cancel").apply { mkdirs() }
         val codec = FakeBitmapCodec(
-            width = 300,
-            height = 300,
-            pixels = IntArray(300 * 300) { (0xFF shl 24) or (210 shl 16) },
+            width = 520,
+            height = 520,
+            pixels = IntArray(520 * 520) { (0xFF shl 24) or (210 shl 16) },
         )
 
         // Pre-cancelled before start
