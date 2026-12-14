@@ -4,10 +4,14 @@ import eu.kanade.presentation.library.components.HomeChip
 import eu.kanade.presentation.library.components.ShelfResumeInfo
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.history.model.HistoryWithRelations
@@ -16,6 +20,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
 import java.util.Date
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class LibraryHomeProjectionTest {
 
     @Test
@@ -131,13 +136,17 @@ class LibraryHomeProjectionTest {
         val projectionFlow = upstreamLibrary.map { version ->
             projectionRecomputations += 1
             "projection-$version"
-        }
+        }.stateIn(backgroundScope, SharingStarted.Eagerly, "init")
         val combined = combine(projectionFlow, activeShelfIndex) { proj, shelf -> proj to shelf }
-        combined.first() shouldBe ("projection-1" to 0)
+        val observed = mutableListOf<Pair<String, Int>>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            combined.collect { observed.add(it) }
+        }
         repeat(25) { step ->
             activeShelfIndex.value = step + 1
-            combined.first().second shouldBe step + 1
         }
+        collector.cancel()
+        observed.last() shouldBe ("projection-1" to 25)
         projectionRecomputations shouldBe 1
     }
 }

@@ -50,6 +50,9 @@ class CoverCache(
     @Volatile
     private var customCoversIndexed = false
 
+    internal val isCustomCoversIndexedForTest: Boolean
+        get() = customCoversIndexed
+
     @Volatile
     private var hasAnyCustomCovers = false
 
