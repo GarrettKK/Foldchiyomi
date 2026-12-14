@@ -292,76 +292,31 @@ class LibraryViewModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
 
+    private val homeProjection: StateFlow<HomeProjection> = combine(
+        library,
+        homeData,
+    ) { library, home ->
+        computeHomeProjection(
+            favoritesById = library?.data?.favoritesById.orEmpty(),
+            homeIds = library?.homeIds.orEmpty(),
+            showHiddenCategories = library?.data?.showHiddenCategories == true,
+            chip = home.chip,
+            magazineIds = home.magazineIds,
+            comicsSourceIds = home.comicsSourceIds,
+            mangaSourceIds = home.mangaSourceIds,
+            continueReading = home.continueReading,
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), HomeProjection())
+
     private val baseState: StateFlow<State> = combine(
         library,
         combine(searchQuery, selection, dialog, ::Triple),
         combine(activeCategoryIndex, displayPreferences, ::Pair),
-        homeData,
+        combine(homeData, homeProjection, ::Pair),
         combine(homeViewMode, activeShelfIndex, detailSheetData, ::Triple),
-    ) { library, (searchQuery, selection, dialog), (activeCategoryIndex, display), home, (viewMode, shelfIndex, detailData) ->
-        val favoritesById = library?.data?.favoritesById.orEmpty()
-        val orderedHomeItems = library?.homeIds.orEmpty().mapNotNull { favoritesById[it] }
-        val orderedHomeIds = library?.homeIds.orEmpty().toHashSet()
-        val magazineItems = orderedHomeItems.filter { it.id in home.magazineIds }
-        val nonMagazineItems = orderedHomeItems.filter { it.id !in home.magazineIds }
-        // One shared classification predicate for filtering and counts alike
-        // (see LibraryChipClassification), so the two can never disagree.
-        val sourceTags = SourceTags(
-            comicsSourceIds = home.comicsSourceIds,
-            mangaSourceIds = home.mangaSourceIds,
-        )
-        val homeItems = when (home.chip) {
-            HomeChip.All -> nonMagazineItems
-            HomeChip.Manga -> nonMagazineItems.filter {
-                it.libraryManga.isMangaChipMember(sourceTags)
-            }
-            HomeChip.Comics -> nonMagazineItems.filter {
-                it.libraryManga.isComicsChipMember(sourceTags)
-            }
-            // The Magazines chip filters the home list to magazine titles — the
-            // same list the "Your Magazines" section shows.
-            HomeChip.Magazines -> magazineItems
-            HomeChip.Hot -> orderedHomeItems.filter { it.badges.isHot }
-            HomeChip.UpdateSoon -> orderedHomeItems.filter { it.badges.isUpdateSoon }
-        }
-        // Live chip counts from the same lists the chips filter to, so a count
-        // can never disagree with what tapping the chip shows.
-        val homeChipCounts = mapOf(
-            HomeChip.All to nonMagazineItems.size,
-            HomeChip.Manga to nonMagazineItems.count {
-                it.libraryManga.isMangaChipMember(sourceTags)
-            },
-            HomeChip.Comics to nonMagazineItems.count {
-                it.libraryManga.isComicsChipMember(sourceTags)
-            },
-            HomeChip.Magazines to magazineItems.size,
-            HomeChip.Hot to orderedHomeItems.count { it.badges.isHot },
-            HomeChip.UpdateSoon to orderedHomeItems.count { it.badges.isUpdateSoon },
-        )
-        val shelfResumeInfoByManga = buildMap {
-            home.continueReading.forEach { entry ->
-                if (entry.chapterNumber >= 0.0) {
-                    put(
-                        entry.mangaId,
-                        ShelfResumeInfo(
-                            chapterLabel = "Ch. ${formatChapterNumber(entry.chapterNumber)}",
-                            isNextUp = false,
-                        ),
-                    )
-                }
-            }
-            favoritesById.forEach { (mangaId, item) ->
-                if (mangaId !in this && item.libraryManga.hasStarted && item.libraryManga.unreadCount > 0) {
-                    put(
-                        mangaId,
-                        ShelfResumeInfo(
-                            chapterLabel = "${item.libraryManga.unreadCount} unread",
-                            isNextUp = true,
-                        ),
-                    )
-                }
-            }
-        }
+    ) { library, (searchQuery, selection, dialog), (activeCategoryIndex, display), (home, projection), (viewMode, shelfIndex, detailData) ->
         State(
             isLoading = library == null,
             searchQuery = searchQuery,
@@ -377,35 +332,19 @@ class LibraryViewModel(
             groupedFavorites = library?.groupedFavorites.orEmpty(),
             homeEnabled = home.enabled,
             homeChip = home.chip,
-            homeChipCounts = homeChipCounts,
-            homeTotalTitles = orderedHomeItems.size,
-            homeItems = homeItems,
-            magazineItems = magazineItems,
+            homeChipCounts = projection.homeChipCounts,
+            homeTotalTitles = projection.orderedHomeItems.size,
+            homeItems = projection.homeItems,
+            magazineItems = projection.magazineItems,
             magazineIds = home.magazineIds,
             comicsSourceIds = home.comicsSourceIds,
-            // The rail is built from history, not the library list, so apply the
-            // hidden filter here too: a hidden book must not surface on Library Home
-            continueReading = if (library?.data?.showHiddenCategories == true) {
-                home.continueReading
-            } else {
-                home.continueReading.filter { it.mangaId in orderedHomeIds }
-            },
+            continueReading = projection.continueReading,
             continueReadingPages = home.continueReadingPages,
-            // Series-level progress for the rail: the rail is built from history,
-            // so join each entry back to its library item for read/total counts.
-            // Sampled titles that aren't in the library get no entry — no bar.
-            continueReadingProgress = home.continueReading.mapNotNull { entry ->
-                val libraryManga = favoritesById[entry.mangaId]?.libraryManga ?: return@mapNotNull null
-                val percent = seriesProgressPercent(
-                    readCount = libraryManga.readCount,
-                    totalChapters = libraryManga.totalChapters,
-                ) ?: return@mapNotNull null
-                entry.mangaId to percent
-            }.toMap(),
+            continueReadingProgress = projection.continueReadingProgress,
             homeViewMode = viewMode,
             activeShelfIndex = shelfIndex,
             detailSheetData = detailData,
-            shelfResumeInfo = shelfResumeInfoByManga,
+            shelfResumeInfo = projection.shelfResumeInfo,
         )
     }
         .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
@@ -436,8 +375,115 @@ class LibraryViewModel(
         val hasDefaultFilters: Boolean,
     )
 
-    private companion object {
+    internal data class HomeProjection(
+        val orderedHomeItems: List<LibraryItem> = emptyList(),
+        val magazineItems: List<LibraryItem> = emptyList(),
+        val homeItems: List<LibraryItem> = emptyList(),
+        val homeChipCounts: Map<HomeChip, Int> = emptyMap(),
+        val continueReading: List<HistoryWithRelations> = emptyList(),
+        val continueReadingProgress: Map<Long, Int> = emptyMap(),
+        val shelfResumeInfo: Map<Long, ShelfResumeInfo> = emptyMap(),
+    )
+
+    internal companion object {
         const val CONTINUE_READING_LIMIT = 12
+
+        internal fun computeHomeProjection(
+            favoritesById: Map<Long, LibraryItem>,
+            homeIds: List<Long>,
+            showHiddenCategories: Boolean,
+            chip: HomeChip,
+            magazineIds: Set<Long>,
+            comicsSourceIds: Set<Long>,
+            mangaSourceIds: Set<Long>,
+            continueReading: List<HistoryWithRelations>,
+        ): HomeProjection {
+            val orderedHomeItems = homeIds.mapNotNull { favoritesById[it] }
+            val orderedHomeIds = homeIds.toHashSet()
+            val magazineItems = orderedHomeItems.filter { it.id in magazineIds }
+            val nonMagazineItems = orderedHomeItems.filter { it.id !in magazineIds }
+            // One shared classification predicate for filtering and counts alike
+            // (see LibraryChipClassification), so the two can never disagree.
+            val sourceTags = SourceTags(
+                comicsSourceIds = comicsSourceIds,
+                mangaSourceIds = mangaSourceIds,
+            )
+            val homeItems = when (chip) {
+                HomeChip.All -> nonMagazineItems
+                HomeChip.Manga -> nonMagazineItems.filter {
+                    it.libraryManga.isMangaChipMember(sourceTags)
+                }
+                HomeChip.Comics -> nonMagazineItems.filter {
+                    it.libraryManga.isComicsChipMember(sourceTags)
+                }
+                // The Magazines chip filters the home list to magazine titles — the
+                // same list the "Your Magazines" section shows.
+                HomeChip.Magazines -> magazineItems
+                HomeChip.Hot -> orderedHomeItems.filter { it.badges.isHot }
+                HomeChip.UpdateSoon -> orderedHomeItems.filter { it.badges.isUpdateSoon }
+            }
+            // Live chip counts from the same lists the chips filter to, so a count
+            // can never disagree with what tapping the chip shows.
+            val homeChipCounts = mapOf(
+                HomeChip.All to nonMagazineItems.size,
+                HomeChip.Manga to nonMagazineItems.count {
+                    it.libraryManga.isMangaChipMember(sourceTags)
+                },
+                HomeChip.Comics to nonMagazineItems.count {
+                    it.libraryManga.isComicsChipMember(sourceTags)
+                },
+                HomeChip.Magazines to magazineItems.size,
+                HomeChip.Hot to orderedHomeItems.count { it.badges.isHot },
+                HomeChip.UpdateSoon to orderedHomeItems.count { it.badges.isUpdateSoon },
+            )
+            val shelfResumeInfoByManga = buildMap {
+                continueReading.forEach { entry ->
+                    if (entry.chapterNumber >= 0.0) {
+                        put(
+                            entry.mangaId,
+                            ShelfResumeInfo(
+                                chapterLabel = "Ch. ${formatChapterNumber(entry.chapterNumber)}",
+                                isNextUp = false,
+                            ),
+                        )
+                    }
+                }
+                favoritesById.forEach { (mangaId, item) ->
+                    if (mangaId !in this && item.libraryManga.hasStarted && item.libraryManga.unreadCount > 0) {
+                        put(
+                            mangaId,
+                            ShelfResumeInfo(
+                                chapterLabel = "${item.libraryManga.unreadCount} unread",
+                                isNextUp = true,
+                            ),
+                        )
+                    }
+                }
+            }
+            val visibleContinueReading = if (showHiddenCategories) {
+                continueReading
+            } else {
+                continueReading.filter { it.mangaId in orderedHomeIds }
+            }
+            val continueReadingProgress = continueReading.mapNotNull { entry ->
+                val libraryManga = favoritesById[entry.mangaId]?.libraryManga ?: return@mapNotNull null
+                val percent = seriesProgressPercent(
+                    readCount = libraryManga.readCount,
+                    totalChapters = libraryManga.totalChapters,
+                ) ?: return@mapNotNull null
+                entry.mangaId to percent
+            }.toMap()
+
+            return HomeProjection(
+                orderedHomeItems = orderedHomeItems,
+                magazineItems = magazineItems,
+                homeItems = homeItems,
+                homeChipCounts = homeChipCounts,
+                continueReading = visibleContinueReading,
+                continueReadingProgress = continueReadingProgress,
+                shelfResumeInfo = shelfResumeInfoByManga,
+            )
+        }
     }
 
     /**

@@ -645,7 +645,11 @@ private fun ShelfCoverRail(
                 .height(320.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+            itemsIndexed(
+                items = items,
+                key = { _, item -> item.id },
+                contentType = { _, _ -> "shelf_cover" },
+            ) { index, item ->
                 val isActive = index == coercedIndex
                 val aspect = (getLearnedAspect(item.id) ?: 0.68f).coerceIn(0.45f, 1.6f)
                 var itemCoverWidth = coverHeight * aspect
