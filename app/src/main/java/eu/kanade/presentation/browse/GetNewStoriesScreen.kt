@@ -274,11 +274,16 @@ private fun DiscoveryContent(
     ) {
         if (!storefront.offline) {
             item(key = "storefront_genres") {
+                val genreChips = remember { listOf(null) + StorefrontGenre.entries }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(listOf(null) + StorefrontGenre.entries) { tag ->
+                    items(
+                        items = genreChips,
+                        key = { it?.name ?: "all" },
+                        contentType = { "storefront_genre_chip" },
+                    ) { tag ->
                         FilterChip(
                             selected = genre == tag,
                             onClick = { onGenreChange(tag) },

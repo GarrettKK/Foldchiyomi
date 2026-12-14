@@ -12,6 +12,7 @@ import tachiyomi.domain.manga.model.Manga
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Class used to create cover cache.
@@ -31,6 +32,7 @@ class CoverCache(
     companion object {
         private const val COVERS_DIR = "covers"
         private const val CUSTOM_COVERS_DIR = "covers/custom"
+        private const val LOOKUP_CACHE_MAX_SIZE = 4096
     }
 
     /**
@@ -48,12 +50,22 @@ class CoverCache(
     @Volatile
     private var customCoversIndexed = false
 
+    internal val isCustomCoversIndexedForTest: Boolean
+        get() = customCoversIndexed
+
+    @Volatile
+    private var hasAnyCustomCovers = false
+
+    private val customCoverLookupCache = ConcurrentHashMap<Long, Boolean>()
+
     init {
         scope.launch {
             val names = customCoverCacheDir.list().orEmpty()
             synchronized(customCoverNames) {
                 names.filterNotTo(customCoverNames) { it in deletedWhileIndexing }
                 deletedWhileIndexing.clear()
+                hasAnyCustomCovers = customCoverNames.isNotEmpty()
+                customCoverLookupCache.clear()
                 customCoversIndexed = true
             }
         }
@@ -82,9 +94,24 @@ class CoverCache(
     }
 
     fun hasCustomCover(mangaId: Long?): Boolean {
-        val file = getCustomCoverFile(mangaId)
-        if (!customCoversIndexed) return file.exists()
-        return synchronized(customCoverNames) { file.name in customCoverNames }
+        if (!customCoversIndexed) {
+            return getCustomCoverFile(mangaId).exists()
+        }
+        if (!hasAnyCustomCovers) return false
+        if (mangaId != null) {
+            customCoverLookupCache[mangaId]?.let { return it }
+        }
+        val fileName = DiskUtil.hashKeyForDisk(mangaId.toString())
+        val present = synchronized(customCoverNames) {
+            hasAnyCustomCovers && fileName in customCoverNames
+        }
+        if (mangaId != null) {
+            if (customCoverLookupCache.size >= LOOKUP_CACHE_MAX_SIZE) {
+                customCoverLookupCache.clear()
+            }
+            customCoverLookupCache[mangaId] = present
+        }
+        return present
     }
 
     /**
@@ -103,6 +130,8 @@ class CoverCache(
         synchronized(customCoverNames) {
             customCoverNames.add(file.name)
             deletedWhileIndexing.remove(file.name)
+            hasAnyCustomCovers = true
+            customCoverLookupCache[manga.id] = true
         }
     }
 
@@ -139,6 +168,12 @@ class CoverCache(
         synchronized(customCoverNames) {
             customCoverNames.remove(file.name)
             if (!customCoversIndexed) deletedWhileIndexing.add(file.name)
+            hasAnyCustomCovers = customCoverNames.isNotEmpty()
+            if (mangaId != null) {
+                customCoverLookupCache[mangaId] = false
+            } else {
+                customCoverLookupCache.clear()
+            }
         }
         return deleted
     }

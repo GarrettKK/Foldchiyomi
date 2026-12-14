@@ -138,6 +138,8 @@ class ReaderActivity : BaseActivity() {
         kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(1),
     )
 
+    private var cachedSessionSnapshot: eu.kanade.tachiyomi.crash.recovery.ReaderSessionSnapshot? = null
+
     private fun persistReaderSnapshot(cleanExit: Boolean) {
         val state = viewModel.state.value
         val mangaId = viewModel.mangaId
@@ -157,25 +159,25 @@ class ReaderActivity : BaseActivity() {
             }
         val pageIndex = (state.currentPage - 1).coerceAtLeast(0)
         snapshotWriteScope.launch {
-            val previous = sessionSnapshotStore.load()
-            sessionSnapshotStore.save(
-                eu.kanade.tachiyomi.crash.recovery.ReaderSessionSnapshot(
-                    mangaId = mangaId,
-                    chapterId = chapterId,
-                    pageIndex = pageIndex,
-                    viewerMode = viewerMode,
-                    postureBucket = posture,
-                    cleanExit = cleanExit,
-                    consecutiveWebGpuCrashes = if (cleanExit) {
-                        0
-                    } else {
-                        previous?.consecutiveWebGpuCrashes ?: 0
-                    },
-                    timestampUtc = System.currentTimeMillis(),
-                    lastCrashInWebGpu = if (cleanExit) false else previous?.lastCrashInWebGpu ?: false,
-                    unknownFields = previous?.unknownFields ?: emptyMap(),
-                ),
+            val previous = cachedSessionSnapshot ?: sessionSnapshotStore.load()
+            val nextSnapshot = eu.kanade.tachiyomi.crash.recovery.ReaderSessionSnapshot(
+                mangaId = mangaId,
+                chapterId = chapterId,
+                pageIndex = pageIndex,
+                viewerMode = viewerMode,
+                postureBucket = posture,
+                cleanExit = cleanExit,
+                consecutiveWebGpuCrashes = if (cleanExit) {
+                    0
+                } else {
+                    previous?.consecutiveWebGpuCrashes ?: 0
+                },
+                timestampUtc = System.currentTimeMillis(),
+                lastCrashInWebGpu = if (cleanExit) false else previous?.lastCrashInWebGpu ?: false,
+                unknownFields = previous?.unknownFields ?: emptyMap(),
             )
+            cachedSessionSnapshot = nextSnapshot
+            sessionSnapshotStore.save(nextSnapshot)
         }
     }
 
@@ -278,8 +280,10 @@ class ReaderActivity : BaseActivity() {
                                 hingeWidthPx = feature.bounds.width(),
                             )
                         }
-                        latestFoldState = nextState
-                        (viewModel.state.value.viewer as? WebGpuViewer)?.onFoldStateChanged(nextState)
+                        if (nextState != latestFoldState) {
+                            latestFoldState = nextState
+                            (viewModel.state.value.viewer as? WebGpuViewer)?.onFoldStateChanged(nextState)
+                        }
                     }
             }
         }
