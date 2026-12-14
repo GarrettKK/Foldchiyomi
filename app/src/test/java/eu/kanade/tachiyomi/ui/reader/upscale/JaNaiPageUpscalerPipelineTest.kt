@@ -188,6 +188,7 @@ class JaNaiPageUpscalerPipelineTest {
     fun `odd-both-axes 273x291 and sub-tile 100x73 pages stitch exact 2x pixels with zero sentinel leaks`() {
         verifyTiled2xUpscale(width = 273, height = 291, budget = constrainedBudget, grayscale = false)
         verifyTiled2xUpscale(width = 100, height = 73, budget = constrainedBudget, grayscale = false)
+        verifyTiled2xUpscale(width = 513, height = 529, budget = constrainedBudget, grayscale = false)
     }
 
     private fun verifyTiled2xUpscale(
@@ -212,11 +213,17 @@ class JaNaiPageUpscalerPipelineTest {
 
         val modelDir = File(tempDir, "stitch-${width}x$height").apply { mkdirs() }
         val seenShapes = CopyOnWriteArrayList<Pair<Int, Int>>()
+        val policyDecision = JaNaiUpscalePolicy.evaluatePage(
+            width = width,
+            height = height,
+            isGrayscale = grayscale,
+            budget = budget,
+        ).shouldBeInstanceOf<JaNaiUpscaleDecision.Upscale>()
         val expectedTiles = computeExpectedTiles(
             width = width,
             height = height,
-            tileSize = budget.artCnnTileSize.coerceIn(192, 512),
-            overlap = JaNaiUpscalePolicy.TILE_OVERLAP_PX,
+            tileSize = policyDecision.tileSize,
+            overlap = policyDecision.overlapPx,
         )
         val verifier = Nearest2xVerifier(
             injectMarginSentinels = true,
@@ -810,9 +817,9 @@ class JaNaiPageUpscalerPipelineTest {
     fun `cooperative cancellation mid-tile and mid-run calls RunOptions setTerminate and avoids UAF`() {
         val modelDir = File(tempDir, "cancel").apply { mkdirs() }
         val codec = FakeBitmapCodec(
-            width = 300,
-            height = 300,
-            pixels = IntArray(300 * 300) { (0xFF shl 24) or (210 shl 16) },
+            width = 520,
+            height = 520,
+            pixels = IntArray(520 * 520) { (0xFF shl 24) or (210 shl 16) },
         )
 
         // Pre-cancelled before start

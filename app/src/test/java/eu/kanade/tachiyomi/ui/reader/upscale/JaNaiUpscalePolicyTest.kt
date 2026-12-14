@@ -92,10 +92,10 @@ class JaNaiUpscalePolicyTest {
         colabSample.tileSize shouldBe 512
         colabSample.tileCount shouldBe 2
 
-        // Small page below ceiling clamps to a single aligned tile
+        // Small page below ceiling clamps to a single overlap-aware aligned tile
         val smallPage = JaNaiUpscalePolicy.evaluatePage(300, 400, isGrayscale = false, budget = flagship)
             .shouldBeInstanceOf<JaNaiUpscaleDecision.Upscale>()
-        smallPage.tileSize shouldBe 400
+        smallPage.tileSize shouldBe 432
         smallPage.tileCount shouldBe 1
     }
 

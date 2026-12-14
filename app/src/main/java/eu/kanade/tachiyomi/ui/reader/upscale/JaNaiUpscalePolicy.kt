@@ -168,8 +168,9 @@ object JaNaiUpscalePolicy {
             }
         }
         val maxSide = maxOf(width, height)
-        if (maxSide <= ceiling) {
-            return (((maxSide + 15) / 16) * 16).coerceIn(192, ceiling)
+        val singleTileNeeded = maxSide + TILE_OVERLAP_PX * 2
+        if (singleTileNeeded <= ceiling) {
+            return (((singleTileNeeded + 15) / 16) * 16).coerceIn(192, ceiling)
         }
         return ceiling
     }
