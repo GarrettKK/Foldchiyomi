@@ -5,7 +5,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Rule
@@ -24,32 +23,24 @@ class BaselineProfileGenerator {
         rule.collect(TARGET_PACKAGE_NAME) {
             pressHome()
             startActivityAndWait()
+
+            device.waitAndClick(By.text("Updates"))
             device.waitForIdle()
 
-            // Exercise Library Home scrolling (grid / shelf / rail)
-            device.findObject(By.scrollable(true))?.let { scrollable ->
-                scrollable.fling(Direction.DOWN)
-                device.waitForIdle()
-                scrollable.fling(Direction.UP)
-                device.waitForIdle()
-            }
+            device.waitAndClick(By.text("History"))
+            device.waitForIdle()
 
-            device.clickIfPresent(By.text("Updates"))
-            device.clickIfPresent(By.text("History"))
-            device.clickIfPresent(By.text("New Stories"), By.text("Browse"))
-            device.clickIfPresent(By.text("Extensions"))
-            device.clickIfPresent(By.text("More"))
+            device.waitAndClick(By.text("Browse"))
+            device.waitForIdle()
+            device.waitAndClick(By.text("Extensions"))
+            device.waitForIdle()
+
+            device.waitAndClick(By.text("More"))
+            device.waitForIdle()
         }
     }
 }
 
-private fun UiDevice.clickIfPresent(vararg selectors: BySelector) {
-    for (selector in selectors) {
-        val found = wait(Until.findObject(selector), 3_000)
-        if (found != null) {
-            found.click()
-            waitForIdle()
-            return
-        }
-    }
+private fun UiDevice.waitAndClick(by: BySelector) {
+    wait(Until.findObject(by), 60_000).click()
 }

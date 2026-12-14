@@ -128,6 +128,7 @@ class LibraryHomeProjectionTest {
         println("LIBRARY_PROJECTION_BENCH (JVM x86_64 1k titles): ${"%.2f".format(projMs)}ms")
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun `separating ephemeral UI state avoids recomputing heavy projection on shelf swipes and selection`() = runTest {
         var projectionRecomputations = 0
@@ -137,6 +138,8 @@ class LibraryHomeProjectionTest {
             projectionRecomputations += 1
             "projection-$version"
         }.stateIn(backgroundScope, SharingStarted.Eagerly, "init")
+        testScheduler.runCurrent()
+
         val combined = combine(projectionFlow, activeShelfIndex) { proj, shelf -> proj to shelf }
         val observed = mutableListOf<Pair<String, Int>>()
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -145,6 +148,7 @@ class LibraryHomeProjectionTest {
         repeat(25) { step ->
             activeShelfIndex.value = step + 1
         }
+        testScheduler.runCurrent()
         collector.cancel()
         observed.last() shouldBe ("projection-1" to 25)
         projectionRecomputations shouldBe 1
