@@ -14,24 +14,12 @@ on:
   push:
     branches:
       - personal-main
-      - remy/bubble-stretch
-      - remy/sync-hardening-2ab
-      - remy/shinku-*
-      - remy/update-animation
-      - remy/family-mode-*
-      - remy/gap-*
-      - remy/library-home-*
-      - remy/back-gesture-crash-fix
-      - remy/diagnostics-*
-      - remy/continue-*
-      - remy/history-*
-      - remy/toolchain-*
-      - remy/stage3-*
-      - remy/stage4-*
-      - remy/stage5-*
-      - remy/fix-with-ai-*
-      - gemini/compose-*
-      - chore/gradle-wrapper-9.9.4
+      - remy/**
+      - antigravity/**
+      - codex/**
+      - gemini/**
+      - feat/**
+      - chore/**
       - renovate/**
 
 # Least privilege: this workflow only reads the branch and runs tests.
@@ -55,6 +43,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/personal-main' }}
 
       - name: Install Android SDK components
         run: |
