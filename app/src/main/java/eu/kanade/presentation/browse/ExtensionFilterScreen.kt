@@ -57,7 +57,11 @@ private fun ExtensionFilterContent(
     LazyColumn(
         contentPadding = contentPadding,
     ) {
-        items(state.languages) { language ->
+        items(
+            items = state.languages,
+            key = { it },
+            contentType = { "extension_language" },
+        ) { language ->
             SwitchPreferenceWidget(
                 modifier = Modifier.animateItem(),
                 title = LocaleHelper.getSourceDisplayName(language, context),

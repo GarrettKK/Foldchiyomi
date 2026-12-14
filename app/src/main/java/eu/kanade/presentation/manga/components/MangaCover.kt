@@ -30,7 +30,7 @@ enum class MangaCover(val ratio: Float) {
     ) {
         AsyncImage(
             model = data,
-            placeholder = ColorPainter(CoverPlaceholderColor),
+            placeholder = CoverPlaceholderPainter,
             error = rememberResourceBitmapPainter(id = R.drawable.cover_error),
             contentDescription = contentDescription,
             modifier = modifier
@@ -52,6 +52,7 @@ enum class MangaCover(val ratio: Float) {
 }
 
 private val CoverPlaceholderColor = Color(0x1F888888)
+private val CoverPlaceholderPainter = ColorPainter(CoverPlaceholderColor)
 
 /** Placeholder aspect (width / height) used until a cover's true shape has been learned. */
 const val COVER_PLACEHOLDER_ASPECT = 2f / 3f
@@ -74,7 +75,7 @@ fun MangaCoverNatural(
 ) {
     AsyncImage(
         model = data,
-        placeholder = ColorPainter(CoverPlaceholderColor),
+        placeholder = CoverPlaceholderPainter,
         error = rememberResourceBitmapPainter(id = R.drawable.cover_error),
         contentDescription = contentDescription,
         modifier = modifier

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
@@ -93,7 +94,10 @@ class HistoryViewModel(
 
     private val dialog = MutableStateFlow<Dialog?>(null)
 
-    private val history = combine(searchQuery, familyModeGate.snapshot) { query, _ -> query }
+    private val history = combine(
+        searchQuery.debounce { if (it.isNullOrEmpty()) 0L else 250L },
+        familyModeGate.snapshot,
+    ) { query, _ -> query }
         .flatMapLatest { query ->
             getHistory.subscribe(query ?: "")
                 .distinctUntilChanged()

@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -168,20 +169,24 @@ object HomeScreen : Screen() {
 
         var showFullNav by remember { mutableStateOf(false) }
         var deckScrollHidden by remember { mutableStateOf(false) }
+        val currentThumbDeckEnabled by rememberUpdatedState(thumbDeckEnabled)
+        val currentThumbDeckAutoHide by rememberUpdatedState(thumbDeckAutoHide)
         val deckScrollTracker = remember { ThumbDeckScrollTracker() }
-        val deckNestedScroll = object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                if (thumbDeckEnabled && thumbDeckAutoHide) {
-                    val deltaDp = with(density) { -consumed.y.toDp().value }
-                    if (deltaDp != 0f && deckScrollTracker.onScroll(deltaDp)) {
-                        deckScrollHidden = deckScrollTracker.hidden
+        val deckNestedScroll = remember(density, deckScrollTracker) {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    if (currentThumbDeckEnabled && currentThumbDeckAutoHide) {
+                        val deltaDp = with(density) { -consumed.y.toDp().value }
+                        if (deltaDp != 0f && deckScrollTracker.onScroll(deltaDp)) {
+                            deckScrollHidden = deckScrollTracker.hidden
+                        }
                     }
+                    return Offset.Zero
                 }
-                return Offset.Zero
             }
         }
 

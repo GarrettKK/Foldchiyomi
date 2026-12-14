@@ -1421,6 +1421,16 @@ class JaNaiPageUpscaler internal constructor(
             return (value * 255f + 0.5f).toInt().coerceIn(0, 255)
         }
 
+        private val BYTE_TO_FP16: ShortArray = ShortArray(256) { v ->
+            Fp16Conversions.floatToFp16(v / 255f)
+        }
+
+        private val FP16_TO_UINT8: ByteArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+            ByteArray(65536) { bits ->
+                floatToColorByte(Fp16Conversions.fp16ToFloat(bits.toShort())).toByte()
+            }
+        }
+
         internal fun fillTileFloat16(
             srcPixels: IntArray,
             srcWidth: Int,
@@ -1434,6 +1444,7 @@ class JaNaiPageUpscaler internal constructor(
         ) {
             val planeSize = paddedW * paddedH
             val plane2 = planeSize * 2
+            val byteToFp16 = BYTE_TO_FP16
             for (py in 0 until paddedH) {
                 val srcY = tileTop + min(py, tileH - 1)
                 val srcRowOffset = srcY * srcWidth
@@ -1442,12 +1453,9 @@ class JaNaiPageUpscaler internal constructor(
                     val srcX = tileLeft + min(px, tileW - 1)
                     val argb = srcPixels[srcRowOffset + srcX]
                     val idx = dstRowOffset + px
-                    val r = ((argb ushr 16) and 0xFF) / 255f
-                    val g = ((argb ushr 8) and 0xFF) / 255f
-                    val b = (argb and 0xFF) / 255f
-                    dst.put(idx, Fp16Conversions.floatToFp16(r))
-                    dst.put(planeSize + idx, Fp16Conversions.floatToFp16(g))
-                    dst.put(plane2 + idx, Fp16Conversions.floatToFp16(b))
+                    dst.put(idx, byteToFp16[(argb ushr 16) and 0xFF])
+                    dst.put(planeSize + idx, byteToFp16[(argb ushr 8) and 0xFF])
+                    dst.put(plane2 + idx, byteToFp16[argb and 0xFF])
                 }
             }
         }
@@ -1500,6 +1508,7 @@ class JaNaiPageUpscaler internal constructor(
                 is JaNaiOutputTensorData.Float16 -> {
                     val buf = output.buffer
                     val base = buf.position()
+                    val fp16ToUint8 = FP16_TO_UINT8
                     for (oy in validTop until validBottom) {
                         val globalY = tileTop * scale + oy
                         val dstRow = globalY * outWidth
@@ -1507,9 +1516,9 @@ class JaNaiPageUpscaler internal constructor(
                         for (ox in validLeft until validRight) {
                             val globalX = tileLeft * scale + ox
                             val srcIdx = base + srcRow + ox
-                            val r = floatToColorByte(Fp16Conversions.fp16ToFloat(buf.get(srcIdx)))
-                            val g = floatToColorByte(Fp16Conversions.fp16ToFloat(buf.get(srcIdx + outPlane)))
-                            val b = floatToColorByte(Fp16Conversions.fp16ToFloat(buf.get(srcIdx + outPlane2)))
+                            val r = fp16ToUint8[buf.get(srcIdx).toInt() and 0xFFFF].toInt() and 0xFF
+                            val g = fp16ToUint8[buf.get(srcIdx + outPlane).toInt() and 0xFFFF].toInt() and 0xFF
+                            val b = fp16ToUint8[buf.get(srcIdx + outPlane2).toInt() and 0xFFFF].toInt() and 0xFF
                             outPixels[dstRow + globalX] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                         }
                     }
@@ -1598,6 +1607,10 @@ private class AndroidJaNaiOrtRuntime(
         budget: DevicePerformanceBudget,
     ): JaNaiOrtSessionHandle {
         val env = OrtEnvironment.getEnvironment()
+        try {
+            env.setTelemetry(false)
+        } catch (_: Throwable) {
+        }
         val created = JaNaiExecutionProvider.createSession(
             env = env,
             modelFile = modelFile,
