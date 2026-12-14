@@ -1506,21 +1506,6 @@ class JaNaiPageUpscaler internal constructor(
             return (value * 255f + 0.5f).toInt().coerceIn(0, 255)
         }
 
-        internal fun argbToDirectRgbaBuffer(argbPixels: IntArray): ByteBuffer {
-            val buffer = ByteBuffer.allocateDirect(argbPixels.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-            val ints = buffer.asIntBuffer()
-            for (i in argbPixels.indices) {
-                val argb = argbPixels[i]
-                ints.put(
-                    (argb and 0xFF00FF00.toInt()) or
-                        ((argb and 0x00FF0000) ushr 16) or
-                        ((argb and 0x000000FF) shl 16),
-                )
-            }
-            buffer.rewind()
-            return buffer
-        }
-
         internal fun fillTileFloat16(
             srcPixels: IntArray,
             srcWidth: Int,
@@ -1633,6 +1618,21 @@ class JaNaiPageUpscaler internal constructor(
                     }
                 }
             }
+        }
+
+        internal fun argbToDirectRgbaBuffer(argbPixels: IntArray): ByteBuffer {
+            val buffer = ByteBuffer.allocateDirect(argbPixels.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            val ints = buffer.asIntBuffer()
+            for (i in argbPixels.indices) {
+                val argb = argbPixels[i]
+                ints.put(
+                    (argb and 0xFF00FF00.toInt()) or
+                        ((argb and 0x00FF0000) ushr 16) or
+                        ((argb and 0x000000FF) shl 16),
+                )
+            }
+            buffer.rewind()
+            return buffer
         }
     }
 }
