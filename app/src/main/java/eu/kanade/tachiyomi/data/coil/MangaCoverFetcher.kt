@@ -21,6 +21,7 @@ import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import okio.Source
@@ -137,15 +138,20 @@ class MangaCoverFetcher(
             val response = executeNetworkRequest()
             val responseBody = checkNotNull(response.body) { "Null response source" }
             try {
-                // Read from cover cache after library manga cover updated
-                val responseCoverCache = writeResponseToCoverCache(response, libraryCoverCacheFile)
-                if (responseCoverCache != null) {
-                    return fileLoader(responseCoverCache)
+                // Stream directly to library cover cache without peekBody full-response allocation
+                if (libraryCoverCacheFile != null && options.diskCachePolicy.writeEnabled) {
+                    val responseCoverCache = writeResponseToCoverCache(responseBody, libraryCoverCacheFile)
+                    responseBody.close()
+                    if (responseCoverCache != null) {
+                        return fileLoader(responseCoverCache)
+                    }
+                    throw IOException("Failed to write cover cache ${libraryCoverCacheFile.name}")
                 }
 
                 // Read from disk cache
                 snapshot = writeToDiskCache(response)
                 if (snapshot != null) {
+                    responseBody.close()
                     return SourceFetchResult(
                         source = snapshot.toImageSource(),
                         mimeType = "image/*",
@@ -238,10 +244,10 @@ class MangaCoverFetcher(
         }
     }
 
-    private fun writeResponseToCoverCache(response: Response, cacheFile: File?): File? {
+    private fun writeResponseToCoverCache(responseBody: ResponseBody, cacheFile: File?): File? {
         if (cacheFile == null || !options.diskCachePolicy.writeEnabled) return null
         return try {
-            response.peekBody(Long.MAX_VALUE).source().use { input ->
+            responseBody.source().use { input ->
                 writeSourceToCoverCache(input, cacheFile)
             }
             cacheFile.takeIf { it.exists() }

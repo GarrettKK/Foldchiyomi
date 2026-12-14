@@ -108,8 +108,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
+import coil3.compose.AsyncImage
 import eu.kanade.presentation.manga.components.BookPresentationFormat
 import eu.kanade.presentation.manga.components.COVER_PLACEHOLDER_ASPECT
 import eu.kanade.presentation.manga.components.PhysicalBookCover
@@ -991,25 +990,33 @@ private fun HomeCover(
     modifier: Modifier = Modifier,
     onAspectLearned: ((Float) -> Unit)? = null,
 ) {
-    SubcomposeAsyncImage(
-        model = data,
-        contentDescription = "",
+    var showFallback by remember(data) { mutableStateOf(true) }
+    Box(
         modifier = modifier
             .aspectRatio(aspectRatio.coerceIn(0.2f, 5f))
             .clip(MaterialTheme.shapes.extraSmall),
-        contentScale = ContentScale.Fit,
-        loading = { CoverFallbackCard(title = title) },
-        error = { CoverFallbackCard(title = title) },
-        success = { SubcomposeAsyncImageContent() },
-        onSuccess = { state ->
-            if (onAspectLearned != null) {
-                val image = state.result.image
-                if (image.width > 0 && image.height > 0) {
-                    onAspectLearned(image.width.toFloat() / image.height.toFloat())
+    ) {
+        AsyncImage(
+            model = data,
+            contentDescription = "",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+            onLoading = { showFallback = true },
+            onError = { showFallback = true },
+            onSuccess = { state ->
+                showFallback = false
+                if (onAspectLearned != null) {
+                    val image = state.result.image
+                    if (image.width > 0 && image.height > 0) {
+                        onAspectLearned(image.width.toFloat() / image.height.toFloat())
+                    }
                 }
-            }
-        },
-    )
+            },
+        )
+        if (showFallback) {
+            CoverFallbackCard(title = title)
+        }
+    }
 }
 
 @Composable

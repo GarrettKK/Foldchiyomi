@@ -19,6 +19,7 @@ import androidx.preference.PreferenceManager
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
+import coil3.memoryCacheMaxSizePercentWhileInBackground
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import coil3.request.crossfade
@@ -225,6 +226,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                     .maxSizePercent(context)
                     .build(),
             )
+            memoryCacheMaxSizePercentWhileInBackground(0.25)
 
             crossfade((300 * this@App.animatorDurationScale).toInt())
             allowRgb565(DeviceUtil.isLowRamDevice(this@App))

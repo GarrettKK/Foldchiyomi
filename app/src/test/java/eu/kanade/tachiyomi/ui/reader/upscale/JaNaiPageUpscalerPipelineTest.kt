@@ -82,6 +82,59 @@ class JaNaiPageUpscalerPipelineTest {
     }
 
     @Test
+    fun `fillTileFloat16 and stitchTileOutput LUTs match Fp16Conversions identically across all inputs`() {
+        // Exhaustive encode check: all 256 byte values in R, G, B channels
+        val encodePixels = IntArray(256) { v -> (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        val shortDst = ByteBuffer.allocateDirect(3 * 256 * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+        JaNaiPageUpscaler.fillTileFloat16(
+            srcPixels = encodePixels,
+            srcWidth = 256,
+            tileLeft = 0,
+            tileTop = 0,
+            tileW = 256,
+            tileH = 1,
+            paddedW = 256,
+            paddedH = 1,
+            dst = shortDst,
+        )
+        for (v in 0..255) {
+            val expected = Fp16Conversions.floatToFp16(v / 255f)
+            shortDst.get(v) shouldBe expected
+            shortDst.get(256 + v) shouldBe expected
+            shortDst.get(512 + v) shouldBe expected
+        }
+
+        // Exhaustive decode check: all 65,536 IEEE 754 FP16 bit patterns in R, G, B planes
+        val outBuf = ByteBuffer.allocateDirect(3 * 65536 * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+        for (bits in 0 until 65536) {
+            val s = bits.toShort()
+            outBuf.put(bits, s)
+            outBuf.put(65536 + bits, s)
+            outBuf.put(131072 + bits, s)
+        }
+        val outPixels = IntArray(65536)
+        JaNaiPageUpscaler.stitchTileOutput(
+            output = JaNaiOutputTensorData.Float16(buffer = outBuf, shape = longArrayOf(1L, 3L, 256L, 256L)),
+            outTensorW = 256,
+            outTensorH = 256,
+            tileLeft = 0,
+            tileTop = 0,
+            validLeft = 0,
+            validTop = 0,
+            validRight = 256,
+            validBottom = 256,
+            scale = 1,
+            outPixels = outPixels,
+            outWidth = 256,
+        )
+        for (bits in 0 until 65536) {
+            val expectedByte = JaNaiPageUpscaler.floatToColorByte(Fp16Conversions.fp16ToFloat(bits.toShort()))
+            val expectedPixel = (0xFF shl 24) or (expectedByte shl 16) or (expectedByte shl 8) or expectedByte
+            outPixels[bits] shouldBe expectedPixel
+        }
+    }
+
+    @Test
     fun `TileInputWorkspace reuses direct native-order buffers without reallocating for smaller edge tiles`() {
         val workspace = TileInputWorkspace(initialCapacityBytes = 3 * 256 * 256 * 2)
         val initialBuffer = workspace.byteBuffer
