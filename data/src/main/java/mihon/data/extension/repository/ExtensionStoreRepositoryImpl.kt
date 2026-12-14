@@ -70,7 +70,19 @@ class ExtensionStoreRepositoryImpl(
         }
     }
 
-    override suspend fun upsert(store: ExtensionStore) {
+    override suspend fun restore(store: ExtensionStore) {
+        // Keep the key check and write atomic even during a concurrent refresh.
+        database.transaction {
+            val existing = database.extension_storeQueries.getAll().awaitAsList()
+                .firstOrNull { it.index_url == store.indexUrl }
+            require(existing == null || existing.signing_key == store.signingKey) {
+                "Backup signing key conflicts with the installed extension store"
+            }
+            upsert(store)
+        }
+    }
+
+    private suspend fun upsert(store: ExtensionStore) {
         database.extension_storeQueries.upsert(
             indexUrl = store.indexUrl,
             name = store.name,

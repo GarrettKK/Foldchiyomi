@@ -13,7 +13,7 @@ class ExtensionStoreRestorer(
     suspend operator fun invoke(
         backupStore: BackupExtensionStore,
     ) {
-        extensionStoreRepository.upsert(
+        extensionStoreRepository.restore(
             ExtensionStore(
                 indexUrl = backupStore.indexUrl,
                 name = backupStore.name,
