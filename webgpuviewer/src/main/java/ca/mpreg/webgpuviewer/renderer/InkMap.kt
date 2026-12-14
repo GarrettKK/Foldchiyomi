@@ -29,30 +29,38 @@ class InkMap(val luma: ByteArray, val width: Int, val height: Int, val scale: Fl
             // Each map pixel covers step source pixels; sample a 2x2 spread across it.
             val stepX = width.toFloat() / w
             val stepY = height.toFloat() / h
+            val maxX = width - 1
+            val maxY = height - 1
+            val sx0Arr = IntArray(w) { x -> min(maxX, (x * stepX).toInt()) shl 2 }
+            val sx1Arr = IntArray(w) { x -> min(maxX, ((x + 0.5f) * stepX).toInt()) shl 2 }
+            val strideBytes = width shl 2
+
             for (y in 0 until h) {
-                val sy0 = min(height - 1, (y * stepY).toInt())
-                val sy1 = min(height - 1, ((y + 0.5f) * stepY).toInt())
+                val sy0 = min(maxY, (y * stepY).toInt()) * strideBytes
+                val sy1 = min(maxY, ((y + 0.5f) * stepY).toInt()) * strideBytes
+                val outRow = y * w
                 for (x in 0 until w) {
-                    val sx0 = min(width - 1, (x * stepX).toInt())
-                    val sx1 = min(width - 1, ((x + 0.5f) * stepX).toInt())
-                    var darkest = 255
-                    darkest = min(darkest, lumaAt(pixels, width, sx0, sy0))
-                    darkest = min(darkest, lumaAt(pixels, width, sx1, sy0))
-                    darkest = min(darkest, lumaAt(pixels, width, sx0, sy1))
-                    darkest = min(darkest, lumaAt(pixels, width, sx1, sy1))
-                    out[y * w + x] = darkest.toByte()
+                    val sx0 = sx0Arr[x]
+                    val sx1 = sx1Arr[x]
+                    var darkest = lumaAtOffset(pixels, sy0 + sx0)
+                    val l10 = lumaAtOffset(pixels, sy0 + sx1)
+                    if (l10 < darkest) darkest = l10
+                    val l01 = lumaAtOffset(pixels, sy1 + sx0)
+                    if (l01 < darkest) darkest = l01
+                    val l11 = lumaAtOffset(pixels, sy1 + sx1)
+                    if (l11 < darkest) darkest = l11
+                    out[outRow + x] = darkest.toByte()
                 }
             }
             return InkMap(out, w, h, w.toFloat() / width)
         }
 
         /** Symmetric in red and blue, so RGBA and BGRA read the same. */
-        private fun lumaAt(pixels: ByteBuffer, width: Int, x: Int, y: Int): Int {
-            val i = (y * width + x) * 4
-            val r = pixels.get(i).toInt() and 0xFF
-            val g = pixels.get(i + 1).toInt() and 0xFF
-            val b = pixels.get(i + 2).toInt() and 0xFF
-            return (r + 2 * g + b) shr 2
+        private fun lumaAtOffset(pixels: ByteBuffer, byteOffset: Int): Int {
+            val r = pixels.get(byteOffset).toInt() and 0xFF
+            val g = pixels.get(byteOffset + 1).toInt() and 0xFF
+            val b = pixels.get(byteOffset + 2).toInt() and 0xFF
+            return (r + (g shl 1) + b) shr 2
         }
     }
 }

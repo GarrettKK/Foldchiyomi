@@ -2268,19 +2268,32 @@ open class WebGpuViewer(
                 budget = budget,
                 sourceHint = sourceHint,
                 viewerToken = viewerToken,
+                skipSynchronousPngEncode = true,
                 isCancelled = isCancelled,
             )
 
             when (outcome) {
                 is JaNaiUpscaleOutcome.Upscaled -> {
-                    ByteArrayInputStream(outcome.bytes).use { upscaledStream ->
-                        ImageDecoder.open(upscaledStream).use { dec ->
-                            buildPage(
-                                page = page,
-                                dec = dec,
-                                streaming = false,
-                                overridePageName = meta.pageNameTag,
-                            ) { false }
+                    val directPixels = outcome.rgbaPixels
+                    if (directPixels != null && outcome.outputWidth > 0 && outcome.outputHeight > 0) {
+                        val rgbaBuffer = JaNaiPageUpscaler.argbToDirectRgbaBuffer(directPixels)
+                        buildPageFromRgba(
+                            page = page,
+                            rgbaPixels = rgbaBuffer,
+                            width = outcome.outputWidth,
+                            height = outcome.outputHeight,
+                            overridePageName = meta.pageNameTag,
+                        )
+                    } else {
+                        ByteArrayInputStream(outcome.bytes).use { upscaledStream ->
+                            ImageDecoder.open(upscaledStream).use { dec ->
+                                buildPage(
+                                    page = page,
+                                    dec = dec,
+                                    streaming = false,
+                                    overridePageName = meta.pageNameTag,
+                                ) { false }
+                            }
                         }
                     }
                 }
@@ -2754,6 +2767,71 @@ open class WebGpuViewer(
         } finally {
             firstFrame.close()
             secondFrame?.close()
+        }
+    }
+
+    private suspend fun buildPageFromRgba(
+        page: ViewerReaderPage,
+        rgbaPixels: java.nio.ByteBuffer,
+        width: Int,
+        height: Int,
+        overridePageName: String? = null,
+    ) {
+        if (isDualPageMode()) {
+            page.taggedSpreadPosition = when (overridePageName) {
+                "Left" -> SpreadPosition.LEFT
+                "Right" -> SpreadPosition.RIGHT
+                null -> null
+                else -> SpreadPosition.SINGLE
+            }
+        }
+
+        val backgroundColor = if (config.automaticBackground) null else readerBackgroundColor()
+        val trimMode = effectiveTrimMode()
+        val trimColors = if (trimMode != ReaderPreferences.TrimMode.OFF) {
+            listOf(
+                floatArrayOf(1f, 1f, 1f),
+                floatArrayOf(0f, 0f, 0f),
+            )
+        } else {
+            null
+        }
+        val trimThreshold = trimMode.threshold
+        val (capWidth, capHeight) = displayCap()
+        val firstImage = Image(
+            pixels = rgbaPixels,
+            width = width,
+            height = height,
+            createMipMaps = true,
+            trimColors = trimColors,
+            trimThreshold = trimThreshold,
+            backgroundColor = backgroundColor,
+            maxWidth = capWidth,
+            maxHeight = capHeight,
+        )
+        synchronized(lock) { firstImage.trim = lockedTrimFor(page, firstImage) }
+
+        synchronized(lock) {
+            if (pageInCache(page) && !page.isDecoded && !page.imagePage.destroyed) {
+                val imagePage = ImagePage.ImageSingle(firstImage)
+                val oldImagePage = page.imagePage
+                val fromPreview = oldImagePage === page.preview
+                page.imagePage = imagePage
+                page.preview = null
+                noteIfLone(page)
+                page.state = PageState.IDLE
+                cleanupImage(oldImagePage)
+                if (oldImagePage.isOnScreen && !fromPreview) imagePage.fadeIn()
+                if (!isDualPageMode()) {
+                    if (!applyWideZoomIfNeeded(imagePage)) {
+                        applyFitModeAnchor(imagePage)
+                    }
+                }
+                pager.state.invalidate()
+            } else {
+                if (pageInCache(page)) page.state = PageState.IDLE
+                firstImage.cleanup()
+            }
         }
     }
 

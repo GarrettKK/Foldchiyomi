@@ -355,6 +355,23 @@ open class ImageViewerState(var isVertical: Boolean = false, var isReversed: Boo
     /** The page's bubbles in reading order, found once per page - see [stepBubble]. */
     private var sequence: List<BubbleOverlay>? = null
     private var sequencePage: ImagePage? = null
+    private var bubblePrefetchJob: Job? = null
+    private var bubblePrefetchPage: ImagePage? = null
+
+    private fun scheduleBubblePrefetch(page: ImagePage.ImageSingle) {
+        if (!bubbleZoomEnabled || this is ImageViewerContinuousState || bubblePrefetchPage === page) return
+        val activeScope = scope ?: return
+        bubblePrefetchPage = page
+        bubblePrefetchJob?.cancel()
+        bubblePrefetchJob = activeScope.launch(Dispatchers.Default) {
+            delay(150L)
+            if (getPage(0) !== page || pageOffset != 0f) return@launch
+            try {
+                BubbleZoom.prewarmPageCache(page, isReversed)
+            } catch (_: Throwable) {
+            }
+        }
+    }
 
     private suspend fun sequenceFor(page: ImagePage.ImageSingle, current: BubbleOverlay): List<BubbleOverlay> {
         // Cached, unless the open bubble isn't in it: then it is placed in the order as well.
@@ -516,6 +533,9 @@ open class ImageViewerState(var isVertical: Boolean = false, var isReversed: Boo
 
     /** Drops the open bubble at once, for a page that is going away. */
     private fun dropBubble() {
+        bubblePrefetchJob?.cancel()
+        bubblePrefetchJob = null
+        bubblePrefetchPage = null
         sequence = null
         sequencePage = null
         val current = bubble ?: return
@@ -857,6 +877,7 @@ open class ImageViewerState(var isVertical: Boolean = false, var isReversed: Boo
         // Once the current page's tiles settle, prewarm the next page's, so a transition into it
         // starts mostly sharp. Gated on atHome: the tile cache is keyed by (x, y, scale).
         if (covered && page is ImagePage.ImageSingle && page.atHome) {
+            scheduleBubblePrefetch(page)
             val next = s.nextPage as? ImagePage.ImageSingle
             if (next != null && next.highQuality && !next.isAnimated && next.atHome) {
                 tiles.prewarm(next, texture)
@@ -880,6 +901,9 @@ open class ImageViewerState(var isVertical: Boolean = false, var isReversed: Boo
 
     fun cleanup() {
         animationJob?.cancel()
+        bubblePrefetchJob?.cancel()
+        bubblePrefetchJob = null
+        bubblePrefetchPage = null
         bubbleJob?.cancel()
         bubble?.let { overlay ->
             bubble = null

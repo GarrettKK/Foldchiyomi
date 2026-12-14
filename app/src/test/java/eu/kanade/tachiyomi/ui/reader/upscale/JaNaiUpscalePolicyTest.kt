@@ -75,14 +75,28 @@ class JaNaiUpscalePolicyTest {
     }
 
     @Test
-    fun `color page below threshold evaluates to Upscale with ILLUSTRATION_V3_SPAN_S_DENOISE and 1 MiB weight estimate`() {
+    fun `color SPAN S model steps up to 512px adaptive tiles on constrained 6 GB budget while staying under peak RAM ceiling`() {
         val decision = JaNaiUpscalePolicy.evaluatePage(784, 1145, isGrayscale = false, budget = constrainedTcl)
             .shouldBeInstanceOf<JaNaiUpscaleDecision.Upscale>()
         decision.variant shouldBe JaNaiModelVariant.ILLUSTRATION_V3_SPAN_S_DENOISE
-        decision.tileSize shouldBe 256
+        decision.tileSize shouldBe 512
+        decision.tileCount shouldBe 6
+        (decision.estimatedPeakRamMiB <= JaNaiUpscalePolicy.CONSTRAINED_ADAPTIVE_PEAK_RAM_MIB) shouldBe true
         decision.overlapPx shouldBe JaNaiUpscalePolicy.TILE_OVERLAP_PX
         JaNaiModelVariant.ILLUSTRATION_V3_SPAN_S_DENOISE.isColorModel shouldBe true
         JaNaiModelVariant.ILLUSTRATION_V3_SPAN_S_DENOISE.approxWeightsMiB shouldBe 1
+
+        // Matches Colab benchmark finding: 392x572 SPAN_S drops from 6 tiles (256px) to 2 tiles (512px)
+        val colabSample = JaNaiUpscalePolicy.evaluatePage(392, 572, isGrayscale = false, budget = constrainedTcl)
+            .shouldBeInstanceOf<JaNaiUpscaleDecision.Upscale>()
+        colabSample.tileSize shouldBe 512
+        colabSample.tileCount shouldBe 2
+
+        // Small page below ceiling clamps to a single aligned tile
+        val smallPage = JaNaiUpscalePolicy.evaluatePage(300, 400, isGrayscale = false, budget = flagship)
+            .shouldBeInstanceOf<JaNaiUpscaleDecision.Upscale>()
+        smallPage.tileSize shouldBe 400
+        smallPage.tileCount shouldBe 1
     }
 
     @Test

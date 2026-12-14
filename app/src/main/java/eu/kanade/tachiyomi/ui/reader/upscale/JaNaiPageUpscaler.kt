@@ -16,6 +16,11 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.DevicePerformanceBudget
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.DevicePerformanceTier
 import eu.kanade.tachiyomi.util.lang.Hash
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import java.io.ByteArrayInputStream
@@ -26,6 +31,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
+import java.util.Collections
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
@@ -60,10 +66,13 @@ sealed interface JaNaiUpscaleOutcome {
         val tileCount: Int,
         val elapsedMs: Long,
         val fromCache: Boolean = false,
+        val rgbaPixels: IntArray? = null,
     ) : JaNaiUpscaleOutcome {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is Upscaled) return false
+            val rgbaEqual = (rgbaPixels == null && other.rgbaPixels == null) ||
+                (rgbaPixels != null && other.rgbaPixels != null && rgbaPixels.contentEquals(other.rgbaPixels))
             return bytes.contentEquals(other.bytes) &&
                 variant == other.variant &&
                 sourceWidth == other.sourceWidth &&
@@ -72,7 +81,8 @@ sealed interface JaNaiUpscaleOutcome {
                 outputHeight == other.outputHeight &&
                 tileCount == other.tileCount &&
                 elapsedMs == other.elapsedMs &&
-                fromCache == other.fromCache
+                fromCache == other.fromCache &&
+                rgbaEqual
         }
 
         override fun hashCode(): Int {
@@ -85,6 +95,7 @@ sealed interface JaNaiUpscaleOutcome {
             result = 31 * result + tileCount
             result = 31 * result + elapsedMs.hashCode()
             result = 31 * result + fromCache.hashCode()
+            result = 31 * result + (rgbaPixels?.contentHashCode() ?: 0)
             return result
         }
     }
@@ -687,6 +698,17 @@ class JaNaiPageUpscaler internal constructor(
     private var cachedWorkspace: TileInputWorkspace? = null
     private var workspaceEpoch = 0L
 
+    private val asyncCacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val pendingCacheJobs = Collections.synchronizedSet(HashSet<Job>())
+
+    internal suspend fun awaitPendingCacheWritesForTest() {
+        while (true) {
+            val snapshot = synchronized(pendingCacheJobs) { pendingCacheJobs.toList() }
+            if (snapshot.isEmpty()) return
+            snapshot.forEach { it.join() }
+        }
+    }
+
     init {
         coordinator?.bindUpscaler(
             onRelease = { release(waitForActiveRuns = true) },
@@ -725,6 +747,7 @@ class JaNaiPageUpscaler internal constructor(
         budget: DevicePerformanceBudget,
         sourceHint: JaNaiSourceMetadataHint? = null,
         viewerToken: JaNaiViewerToken? = null,
+        skipSynchronousPngEncode: Boolean = false,
         isCancelled: () -> Boolean = { false },
     ): JaNaiUpscaleOutcome {
         val startNs = clockNs()
@@ -787,9 +810,15 @@ class JaNaiPageUpscaler internal constructor(
         // falls back to the original page instead of surfacing an error page.
         var runHandle: ActiveRunHandle? = null
         return try {
-            // 4. Bounds-only pre-check BEFORE allocating full ARGB_8888 Bitmap.
-            val bounds = bitmapCodec.decodeBounds(rawBytes)
-                ?: return JaNaiUpscaleOutcome.Skipped(JaNaiUpscaleSkipReason.INVALID_DIMENSIONS)
+            // 4. Bounds-only pre-check BEFORE allocating full ARGB_8888 Bitmap (reuses caller hint when already inspected).
+            val hintedWidth = sourceHint?.width?.takeIf { it > 0 }
+            val hintedHeight = sourceHint?.height?.takeIf { it > 0 }
+            val bounds = if (hintedWidth != null && hintedHeight != null) {
+                JaNaiImageBounds(width = hintedWidth, height = hintedHeight)
+            } else {
+                bitmapCodec.decodeBounds(rawBytes)
+                    ?: return JaNaiUpscaleOutcome.Skipped(JaNaiUpscaleSkipReason.INVALID_DIMENSIONS)
+            }
             checkDimensionLimits(bounds.width, bounds.height, budget)?.let { skipReason ->
                 return JaNaiUpscaleOutcome.Skipped(skipReason)
             }
@@ -852,6 +881,62 @@ class JaNaiPageUpscaler internal constructor(
 
             val outWidth = decoded.width * JaNaiUpscalePolicy.SCALE_FACTOR
             val outHeight = decoded.height * JaNaiUpscalePolicy.SCALE_FACTOR
+            if (skipSynchronousPngEncode) {
+                if (pageIdentity != null && contentSha256 != null && upscaledPageCache != null) {
+                    val cacheKey = JaNaiPageCacheKey(
+                        sourceId = pageIdentity.sourceId,
+                        mangaId = pageIdentity.mangaId,
+                        chapterKey = pageIdentity.chapterKey,
+                        pageIndex = pageIdentity.pageIndex,
+                        contentSha256 = contentSha256,
+                        variant = decision.variant,
+                        policyVersion = JaNaiUpscalePolicy.POLICY_VERSION,
+                    )
+                    val job = asyncCacheScope.launch {
+                        if (isCancelled()) return@launch
+                        try {
+                            val pngBytes = bitmapCodec.encodePng(outPixels, outWidth, outHeight)
+                            if (!isCancelled()) {
+                                upscaledPageCache.putWithMetadata(
+                                    key = cacheKey,
+                                    encodedBytes = pngBytes,
+                                    sourceWidth = decoded.width,
+                                    sourceHeight = decoded.height,
+                                    isGrayscale = isGrayscale,
+                                )
+                            }
+                        } catch (_: OutOfMemoryError) {
+                            // Best-effort disk cache write; viewer already holds direct RGBA pixels.
+                        } catch (t: Throwable) {
+                            if (t !is CancellationException) {
+                                logcat(LogPriority.WARN, t) { "Async JaNai cache encode failed" }
+                            }
+                        }
+                    }
+                    pendingCacheJobs.add(job)
+                    job.invokeOnCompletion { pendingCacheJobs.remove(job) }
+                }
+
+                val elapsedMs = ((clockNs() - startNs) / NANOS_PER_MILLI).coerceAtLeast(0L)
+                logcat(LogPriority.INFO) {
+                    "JaNai 2x ${decision.variant.name} ${decoded.width}x${decoded.height} -> " +
+                        "${outWidth}x$outHeight (${decision.tileCount} tiles @ ${decision.tileSize}px, direct RGBA) in ${elapsedMs}ms"
+                }
+
+                return JaNaiUpscaleOutcome.Upscaled(
+                    bytes = ByteArray(0),
+                    variant = decision.variant,
+                    sourceWidth = decoded.width,
+                    sourceHeight = decoded.height,
+                    outputWidth = outWidth,
+                    outputHeight = outHeight,
+                    tileCount = decision.tileCount,
+                    elapsedMs = elapsedMs,
+                    fromCache = false,
+                    rgbaPixels = outPixels,
+                )
+            }
+
             val encodedBytes = bitmapCodec.encodePng(outPixels, outWidth, outHeight)
 
             if (isCancelled() || activeRunHandle.terminated) {
@@ -1419,6 +1504,21 @@ class JaNaiPageUpscaler internal constructor(
             if (value.isNaN() || value <= 0f) return 0
             if (value >= 1f) return 255
             return (value * 255f + 0.5f).toInt().coerceIn(0, 255)
+        }
+
+        internal fun argbToDirectRgbaBuffer(argbPixels: IntArray): ByteBuffer {
+            val buffer = ByteBuffer.allocateDirect(argbPixels.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            val ints = buffer.asIntBuffer()
+            for (i in argbPixels.indices) {
+                val argb = argbPixels[i]
+                ints.put(
+                    (argb and 0xFF00FF00.toInt()) or
+                        ((argb and 0x00FF0000) ushr 16) or
+                        ((argb and 0x000000FF) shl 16),
+                )
+            }
+            buffer.rewind()
+            return buffer
         }
 
         internal fun fillTileFloat16(
