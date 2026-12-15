@@ -156,6 +156,13 @@ data class SyncPublishedState(
     val bookmarks: List<PublishedBookmark> = emptyList(),
     /** Per-book category sets as last published; same purpose as [bookmarks]. */
     val bookCategories: List<PublishedBookCategories> = emptyList(),
+    /**
+     * Tree URI of the sync folder this published record belongs to (H2/T4).
+     * Null on unbound legacy records written before folder binding existed;
+     * a sync pass only trusts a record whose [folderUri] matches the pass's
+     * folder, degrading any mismatch or legacy null to an additive first sync.
+     */
+    val folderUri: String? = null,
 )
 
 @Serializable

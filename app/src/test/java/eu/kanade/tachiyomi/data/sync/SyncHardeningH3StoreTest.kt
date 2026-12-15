@@ -156,6 +156,9 @@ class SyncHardeningH3StoreTest {
         override fun queryDocument(documentUri: String): SyncDocumentProvider.Document? =
             if (documentUri == FILE && content != null) document() else null
 
+        override fun isDocumentInTree(treeUri: String, documentUri: String): Boolean =
+            documentUri == FILE && content != null
+
         override fun openInputStream(documentUri: String): InputStream? =
             content?.let { ByteArrayInputStream(it) }
 

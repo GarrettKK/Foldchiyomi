@@ -370,6 +370,9 @@ class SafSyncFileStoreTest {
         override fun queryDocument(documentUri: String): SyncDocumentProvider.Document? =
             allItems.firstOrNull { it.uri == documentUri }?.toDocument()
 
+        override fun isDocumentInTree(treeUri: String, documentUri: String): Boolean =
+            allItems.any { it.uri == documentUri }
+
         override fun openInputStream(documentUri: String): InputStream? {
             val item = allItems.firstOrNull { it.uri == documentUri } ?: return null
             if (item.isDirectory) throw FileNotFoundException("Is a directory: $documentUri")
