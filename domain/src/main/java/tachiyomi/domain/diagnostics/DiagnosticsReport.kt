@@ -54,6 +54,8 @@ data class DiagnosticsEnvironmentFacts(
     val deviceSummary: String,
     val performanceTier: String,
     val postureSummary: String,
+    /** Raw performance-tier detection inputs, so a tier miss explains itself. Blank when not collected. */
+    val performanceDetectionInputs: String = "",
 )
 
 /** Facts about the most recent reader session snapshot, or null when none exists yet. */
@@ -136,12 +138,15 @@ object DiagnosticsReportBuilder {
         title = "App & device environment",
         status = DiagnosticCheckStatus.OK,
         summary = "Environment collected from this device.",
-        details = listOf(
-            "App version: ${facts.appVersion}",
-            "Device: ${facts.deviceSummary}",
-            "Performance budget: ${facts.performanceTier}",
-            "Posture snapshot: ${facts.postureSummary}",
-        ),
+        details = buildList {
+            add("App version: ${facts.appVersion}")
+            add("Device: ${facts.deviceSummary}")
+            add("Performance budget: ${facts.performanceTier}")
+            if (facts.performanceDetectionInputs.isNotBlank()) {
+                add("Performance detection: ${facts.performanceDetectionInputs}")
+            }
+            add("Posture snapshot: ${facts.postureSummary}")
+        },
     )
 
     private fun readerSessionCheck(facts: ReaderSessionFacts?): DiagnosticCheck {

@@ -63,6 +63,20 @@ object DevicePerformanceProfile {
         "s5e9955", // Exynos 2500
     )
 
+    /**
+     * Qualcomm board-platform codenames for the flagship chips in [FLAGSHIP_CHIPS].
+     * Many devices report the platform codename in Build.BOARD instead of the
+     * SMxxxx part number (e.g. a Snapdragon 8 Gen 5 device reports "canoe",
+     * not "sm8850"), so the part-number list alone misses them.
+     */
+    private val FLAGSHIP_PLATFORM_CODENAMES = setOf(
+        "canoe", // SM8850 (Snapdragon 8 Gen 5)
+        "sun", // SM8750 (Snapdragon 8 Elite)
+        "pineapple", // SM8650 (Snapdragon 8 Gen 3)
+        "kalama", // SM8550 (Snapdragon 8 Gen 2)
+        "taro", // SM8450 / SM8475 (Snapdragon 8 Gen 1 / 8+ Gen 1)
+    )
+
     private val BALANCED_CHIPS = setOf(
         "sm7750",
         "sm7675", // Snapdragon 7+ Gen 3
@@ -84,8 +98,26 @@ object DevicePerformanceProfile {
     @Volatile
     private var cachedBudget: DevicePerformanceBudget? = null
 
+    /** Raw inputs [resolve] matched on, exposed so diagnostics can show exactly what detection saw. */
+    data class DetectionInputs(
+        val socModel: String,
+        val hardware: String,
+        val totalRamMiB: Long,
+    )
+
+    fun detectionInputs(context: Context): DetectionInputs = readInputs(context)
+
     fun fromContext(context: Context): DevicePerformanceBudget {
         cachedBudget?.let { return it }
+        val inputs = readInputs(context)
+        return resolve(
+            totalRamMiB = inputs.totalRamMiB,
+            socModel = inputs.socModel,
+            hardware = inputs.hardware,
+        ).also { cachedBudget = it }
+    }
+
+    private fun readInputs(context: Context): DetectionInputs {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
         activityManager?.getMemoryInfo(memInfo)
@@ -95,15 +127,20 @@ object DevicePerformanceProfile {
         } else {
             ""
         }
-        val hardware = sequenceOf(Build.HARDWARE, Build.BOARD)
+        val socManufacturer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MANUFACTURER.takeUnless { it.equals(Build.UNKNOWN, ignoreCase = true) }.orEmpty()
+        } else {
+            ""
+        }
+        val hardware = sequenceOf(socManufacturer, Build.HARDWARE, Build.BOARD)
             .filter { !it.isNullOrBlank() && !it.equals(Build.UNKNOWN, ignoreCase = true) }
             .joinToString(" ")
 
-        return resolve(
-            totalRamMiB = totalRamMiB,
+        return DetectionInputs(
             socModel = socModel,
             hardware = hardware,
-        ).also { cachedBudget = it }
+            totalRamMiB = totalRamMiB,
+        )
     }
 
     fun resolve(
@@ -137,6 +174,7 @@ object DevicePerformanceProfile {
         }
 
         val isFlagshipChipOrGpu = chipTokens.any { it in FLAGSHIP_CHIPS } ||
+            chipTokens.any { it in FLAGSHIP_PLATFORM_CODENAMES } ||
             chipText.contains("snapdragon 8") ||
             chipText.contains("tensor g3") ||
             chipText.contains("tensor g4") ||
