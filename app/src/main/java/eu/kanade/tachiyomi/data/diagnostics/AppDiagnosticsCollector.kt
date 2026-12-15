@@ -70,6 +70,7 @@ class AppDiagnosticsCollector(
                 appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                 deviceSummary = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})",
                 performanceTier = "${budget.tier.name} (tile=${budget.artCnnTileSize}, preload=${budget.preloadAhead}/${budget.preloadBehind}, cache=${budget.decodedCacheCap})",
+                performanceDetectionInputs = formatDetectionInputs(DevicePerformanceProfile.detectionInputs(context)),
                 postureSummary = windowState?.let {
                     "${it.widthClass.name}/${it.heightClass.name}, posture=${it.posture.name}, verticalHinge=${it.hasVerticalHinge}, twoPane=${it.canShowTwoPane}"
                 } ?: "unavailable",
@@ -103,6 +104,11 @@ class AppDiagnosticsCollector(
             repositories = repositories,
         )
     }
+
+    private fun formatDetectionInputs(inputs: DevicePerformanceProfile.DetectionInputs): String =
+        "SoC model: ${inputs.socModel.ifBlank { "unknown" }} · " +
+            "Hardware/board: ${inputs.hardware.ifBlank { "unknown" }} · " +
+            "Total RAM: ${inputs.totalRamMiB} MiB"
 
     private fun Extension.NotLoaded.toFact(): NotLoadedExtensionFact = when (val loadReason = reason) {
         is Extension.NotLoaded.Reason.Untrusted -> NotLoadedExtensionFact(
@@ -144,6 +150,7 @@ class AppDiagnosticsCollector(
             appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             deviceSummary = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})",
             performanceTier = "${budget.tier.name} (tile=${budget.artCnnTileSize}, preload=${budget.preloadAhead}/${budget.preloadBehind}, cache=${budget.decodedCacheCap})",
+            performanceDetectionInputs = formatDetectionInputs(DevicePerformanceProfile.detectionInputs(context)),
             postureSummary = windowState?.let {
                 "${it.widthClass.name}/${it.heightClass.name}, posture=${it.posture.name}, verticalHinge=${it.hasVerticalHinge}, twoPane=${it.canShowTwoPane}"
             } ?: "unavailable",
@@ -180,6 +187,7 @@ class AppDiagnosticsCollector(
             deviceSummary: String,
             performanceTier: String,
             postureSummary: String,
+            performanceDetectionInputs: String = "",
             sessionSnapshot: ReaderSessionSnapshot?,
             ringEntries: List<WebGpuDiagnosticRingBuffer.Entry>,
             sourceOutcomes: List<SourceProbeOutcome>,
@@ -191,6 +199,9 @@ class AppDiagnosticsCollector(
                 appendLine("- App version: $appVersion")
                 appendLine("- Device: $deviceSummary")
                 appendLine("- Performance budget: $performanceTier")
+                if (performanceDetectionInputs.isNotBlank()) {
+                    appendLine("- Performance detection: $performanceDetectionInputs")
+                }
                 appendLine("- Posture snapshot: $postureSummary")
                 appendLine()
 

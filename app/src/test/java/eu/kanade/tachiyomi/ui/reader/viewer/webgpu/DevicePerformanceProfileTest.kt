@@ -34,6 +34,45 @@ class DevicePerformanceProfileTest {
     }
 
     @Test
+    fun `razr fold board codename canoe with 16gb resolves to flagship budget`() {
+        val budget = DevicePerformanceProfile.resolve(
+            totalRamMiB = 15_360L,
+            hardware = "canoe",
+        )
+        assertEquals(DevicePerformanceTier.FLAGSHIP, budget.tier)
+        assertEquals(512, budget.artCnnTileSize)
+        assertEquals(3, budget.preloadAhead)
+        assertEquals(9, budget.decodedCacheCap)
+        assertTrue(budget.allowPageLevelNeuralBake)
+    }
+
+    @Test
+    fun `snapdragon 8 elite board codename sun with 12gb resolves to flagship budget`() {
+        val budget = DevicePerformanceProfile.resolve(
+            totalRamMiB = 12_288L,
+            hardware = "sun",
+        )
+        assertEquals(DevicePerformanceTier.FLAGSHIP, budget.tier)
+        assertEquals(512, budget.artCnnTileSize)
+        assertEquals(3, budget.preloadAhead)
+        assertEquals(9, budget.decodedCacheCap)
+        assertTrue(budget.allowPageLevelNeuralBake)
+    }
+
+    @Test
+    fun `unknown board codename with 16gb still falls back to constrained budget`() {
+        val budget = DevicePerformanceProfile.resolve(
+            totalRamMiB = 16_384L,
+            hardware = "somefutureboard",
+        )
+        assertEquals(DevicePerformanceTier.CONSTRAINED, budget.tier)
+        assertEquals(256, budget.artCnnTileSize)
+        assertEquals(1, budget.preloadAhead)
+        assertEquals(6, budget.decodedCacheCap)
+        assertFalse(budget.allowPageLevelNeuralBake)
+    }
+
+    @Test
     fun `tcl tab a1 plus 6gb adreno 613 resolves to constrained 384 tile budget`() {
         val budget = DevicePerformanceProfile.resolve(
             totalRamMiB = 5_800L,
