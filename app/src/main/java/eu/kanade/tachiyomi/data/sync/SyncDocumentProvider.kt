@@ -58,6 +58,16 @@ interface SyncDocumentProvider {
     /** One document by URI, or null when it no longer exists. */
     fun queryDocument(documentUri: String): Document?
 
+    /**
+     * Returns whether [documentUri] belongs to the picked folder [treeUri].
+     *
+     * Document providers (notably Google Drive) answer [queryDocument] for
+     * any previously granted document URI regardless of which tree is
+     * currently picked, so the remembered-URI fallback must verify tree
+     * membership before adopting a cached URI (H2/T3).
+     */
+    fun isDocumentInTree(treeUri: String, documentUri: String): Boolean
+
     fun openInputStream(documentUri: String): InputStream?
 
     fun openOutputStream(documentUri: String): OutputStream?
@@ -136,6 +146,35 @@ class DocumentsContractSyncDocumentProvider(
             )
         }
         return null
+    }
+
+    override fun isDocumentInTree(treeUri: String, documentUri: String): Boolean {
+        val tree = treeUri.toUri()
+        val doc = documentUri.toUri()
+        if (tree.authority != doc.authority) return false
+        if (!DocumentsContract.isTreeUri(tree) || !DocumentsContract.isTreeUri(doc)) return false
+        val treeDocId = try {
+            DocumentsContract.getTreeDocumentId(tree)
+        } catch (_: Exception) {
+            return false
+        }
+        val docTreeId = try {
+            DocumentsContract.getTreeDocumentId(doc)
+        } catch (_: Exception) {
+            return false
+        }
+        if (docTreeId != treeDocId) return false
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(tree, treeDocId)
+        return try {
+            DocumentsContract.isChildDocument(resolver, parentUri, doc)
+        } catch (_: UnsupportedOperationException) {
+            // Some SAF providers do not implement isChildDocument; the matching
+            // tree authority and tree document ID still confirm the URI was
+            // constructed under this picked tree.
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override fun openInputStream(documentUri: String): InputStream? =

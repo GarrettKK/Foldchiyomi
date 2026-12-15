@@ -29,6 +29,7 @@ import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import java.time.Instant
 import java.util.Date
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Drive sync through a single JSON file in a user-picked folder (SAF — no
@@ -80,6 +81,16 @@ class SyncManager(
 
     private val mutex = Mutex()
 
+    /**
+     * Monotonic counter incremented synchronously in [onFolderChanged] (H2/T2).
+     * Any pass or restore reseed that started at an earlier epoch must not
+     * leave its published record behind after a folder-change clear.
+     */
+    private val folderEpoch = AtomicLong(0L)
+
+    @Volatile
+    private var pendingClearJob: Job? = null
+
     /** Wall clock, behind a var so tests can drive the backoff window. */
     internal var nowMillis: () -> Long = System::currentTimeMillis
 
@@ -116,12 +127,19 @@ class SyncManager(
      * they are how a recovered folder proves itself and resets it.
      */
     suspend fun syncNow(): Outcome = mutex.withLock {
+        pendingClearJob?.join()
+        val passEpoch = folderEpoch.get()
         val outcome = try {
-            doSync()
+            doSync(passEpoch)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e) { "Sync failed" }
             Outcome.FAILED
+        }
+        // If the folder changed while this pass was running, do not stamp
+        // the old folder's outcome or backoff onto the new folder.
+        if (folderEpoch.get() != passEpoch) {
+            return@withLock outcome
         }
         val now = nowMillis()
         lastSyncFinishedAt = now
@@ -162,6 +180,7 @@ class SyncManager(
 
     /** The user picked a new sync folder or turned sync off: forget backoff and notice state. */
     fun onFolderChanged() {
+        folderEpoch.incrementAndGet()
         backoffUntilMillis = 0L
         degradedNoticeReady = false
         degradedNotified = false
@@ -169,7 +188,7 @@ class SyncManager(
         // The published record describes the OLD folder's file. Against a
         // new folder the next pass must be a first sync — additive, minting
         // no tombstones from a record that belongs to another file.
-        appScope.launch { publishedStore.clear() }
+        pendingClearJob = appScope.launch { publishedStore.clear() }
     }
 
     /**
@@ -190,8 +209,15 @@ class SyncManager(
      */
     suspend fun reseedAfterRestore() {
         mutex.withLock {
+            pendingClearJob?.join()
+            val passEpoch = folderEpoch.get()
+            val sessionFolderUri = preferences.syncFolderUri.get()
             val nowIso = Instant.ofEpochMilli(nowMillis()).toString()
             val library = loadLocalLibrarySnapshot()
+            if (folderEpoch.get() != passEpoch || preferences.syncFolderUri.get() != sessionFolderUri) {
+                publishedStore.clear()
+                return@withLock
+            }
             publishedStore.save(
                 SyncPublishedState(
                     mangaKeys = library.entries.map { it.key() }.toSet(),
@@ -205,8 +231,13 @@ class SyncManager(
                         PublishedBookCategories(it.sourceId, it.url, it.categories, null)
                     },
                     authoritativeAt = nowIso,
+                    folderUri = sessionFolderUri,
                 ),
             )
+            if (folderEpoch.get() != passEpoch || preferences.syncFolderUri.get() != sessionFolderUri) {
+                publishedStore.clear()
+                return@withLock
+            }
             // A restored device should sync promptly on next open, not sit
             // out a failure backoff earned by the pre-restore state.
             backoffUntilMillis = 0L
@@ -259,14 +290,14 @@ class SyncManager(
      * them re-read the new folder and write this session's merge into it.
      * The next [syncNow] re-binds to the new folder.
      */
-    private suspend fun doSync(): Outcome {
+    private suspend fun doSync(passEpoch: Long): Outcome {
         val sessionFolderUri = preferences.syncFolderUri.get()
         repeat(MAX_WRITE_ATTEMPTS) { attempt ->
-            if (preferences.syncFolderUri.get() != sessionFolderUri) {
+            if (folderEpoch.get() != passEpoch || preferences.syncFolderUri.get() != sessionFolderUri) {
                 logcat(LogPriority.WARN) { "Sync folder changed during the pass; aborting retries" }
                 return Outcome.FAILED
             }
-            val outcome = syncPass()
+            val outcome = syncPass(sessionFolderUri, passEpoch)
             if (outcome != null) return outcome
             logcat(LogPriority.WARN) { "Sync file changed during the pass (attempt ${attempt + 1}); retrying" }
         }
@@ -278,8 +309,17 @@ class SyncManager(
      * Returns the pass's outcome, or null when the write found the file
      * changed since the read and nothing was written (the caller retries).
      */
-    private suspend fun syncPass(): Outcome? {
-        val published = publishedStore.load()
+    private suspend fun syncPass(sessionFolderUri: String, passEpoch: Long): Outcome? {
+        val rawPublished = publishedStore.load()
+        // H2/T4: only trust a published record explicitly bound to this
+        // folder. An unbound legacy record (folderUri == null) or a record
+        // from another folder degrades to an additive first sync so neither
+        // tombstones nor restore reseed authority can cross folders.
+        val published = if (rawPublished.folderUri == sessionFolderUri) {
+            rawPublished
+        } else {
+            SyncPublishedState()
+        }
         // One instant per pass: the clocks minted for bookmark and
         // category changes, and the library merge's own `now`, agree.
         val now = Instant.ofEpochMilli(nowMillis())
@@ -351,6 +391,12 @@ class SyncManager(
         if (remoteLayout != null && mergedLayout != null) {
             layoutPreferences.importLayout(mergedLayout)
         }
+        // H2/T2: if the user switched folders before we save, do not write
+        // the old folder's published record over the new folder's clean slate.
+        if (folderEpoch.get() != passEpoch || preferences.syncFolderUri.get() != sessionFolderUri) {
+            publishedStore.clear()
+            return Outcome.SUCCESS
+        }
         // The published record advances only on a successful write: it is
         // the authority for minting tombstones on the next pass, and a pass
         // whose file never landed must not authorize deletions against it.
@@ -368,8 +414,15 @@ class SyncManager(
                 bookCategories = mergedLibrary.manga.map {
                     PublishedBookCategories(it.sourceId, it.url, it.categories, it.categoriesUpdatedAt)
                 },
+                folderUri = sessionFolderUri,
             ),
         )
+        // H2/T2: if onFolderChanged() ran while publishedStore.save() was
+        // suspended, our save may have landed after clear() and resurrected
+        // the old folder's record. Wipe it immediately.
+        if (folderEpoch.get() != passEpoch || preferences.syncFolderUri.get() != sessionFolderUri) {
+            publishedStore.clear()
+        }
         return Outcome.SUCCESS
     }
 

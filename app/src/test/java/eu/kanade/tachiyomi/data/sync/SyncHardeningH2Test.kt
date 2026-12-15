@@ -208,6 +208,9 @@ class SyncHardeningH2Test {
         override fun queryDocument(documentUri: String): SyncDocumentProvider.Document? =
             items.firstOrNull { it.uri == documentUri }?.let { document(it) }
 
+        override fun isDocumentInTree(treeUri: String, documentUri: String): Boolean =
+            items.any { it.tree == treeUri && it.uri == documentUri }
+
         override fun openInputStream(documentUri: String): InputStream? =
             items.firstOrNull { it.uri == documentUri }?.let { ByteArrayInputStream(it.bytes) }
 
