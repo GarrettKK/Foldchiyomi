@@ -258,10 +258,14 @@ fun LibraryShelfView(
             },
         )
     }
-    val covers = remember(items, groups) { groups.map { items[it.first()] } }
     val seriesIndex = remember(groups, coercedIndex) { groups.indexOfFirst { coercedIndex in it } }
     val group = groups[seriesIndex]
-    val activeManga = covers[seriesIndex].libraryManga.manga
+    val covers = remember(items, groups, coercedIndex) {
+        groups.mapIndexed { index, volumes ->
+            if (index == seriesIndex) activeItem else items[volumes.first()]
+        }
+    }
+    val activeManga = activeItem.libraryManga.manga
     var expandedId by rememberSaveable { mutableStateOf<Long?>(null) }
     val expand: () -> Unit = {
         if (group.size > 1) expandedId = activeItem.id else onTapCover(activeItem)
