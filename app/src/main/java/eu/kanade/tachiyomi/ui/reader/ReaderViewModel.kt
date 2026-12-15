@@ -793,16 +793,19 @@ class ReaderViewModel(
      * Writes the progress of [readerChapter] on the app scope, so it's saved even when the reader is closing.
      */
     private fun writeChapterProgress(readerChapter: ReaderChapter, onComplete: Boolean) {
+        val chapterId = readerChapter.chapter.id ?: return
+        val readSnapshot = readerChapter.chapter.read || onComplete
+        val lastPageReadSnapshot = readerChapter.chapter.last_page_read.toLong()
         // Immediate and through the mutex, which is fair, so the writes land in the order they were made
         appScope.launch(Dispatchers.Main.immediate) {
             progressWrites.withLock {
-                if (onComplete) updateChapterProgressOnComplete(readerChapter)
-
-                val chapter = readerChapter.chapter
+                // Persist local reading progress before completion side effects
+                // (tracker updates / auto-delete / duplicate marking) so an error
+                // or interruption in those cannot drop the user's saved page.
                 updateChapter.await(
-                    ChapterUpdate(chapter.id!!) {
-                        read = chapter.read
-                        lastPageRead = chapter.last_page_read.toLong()
+                    ChapterUpdate(chapterId) {
+                        read = readSnapshot
+                        lastPageRead = lastPageReadSnapshot
                     },
                 )
 
@@ -810,6 +813,8 @@ class ReaderViewModel(
                 // durable, so it's the write-back trigger. The manager
                 // debounces — this never fires a sync per page turn.
                 syncManager.onReaderProgressSaved()
+
+                if (onComplete) updateChapterProgressOnComplete(readerChapter)
             }
         }
     }
@@ -864,6 +869,9 @@ class ReaderViewModel(
             chapterReadStartTime = null
 
             upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
+            // Ensure the newly written readAt timestamp is marked dirty for sync
+            // even when chapter page progress was already flushed before pause.
+            syncManager.onReaderProgressSaved()
         }
     }
 

@@ -115,7 +115,41 @@ class SyncManager(
      * serialized. Explicit calls (app launch) ignore the failure backoff —
      * they are how a recovered folder proves itself and resets it.
      */
-    suspend fun syncNow(): Outcome = mutex.withLock {
+    suspend fun syncNow(): Outcome = syncNowInternal(
+        respectBackoff = false,
+        respectOpenInterval = false,
+        requireDirty = false,
+    ) ?: Outcome.FAILED
+
+    /**
+     * Sync for app open / return to the foreground. Skips (returns null)
+     * during the failure backoff, and when a pass ran very recently with
+     * nothing new to publish, so resuming the app doesn't hammer the folder.
+     */
+    suspend fun syncOnOpen(): Outcome? {
+        val now = nowMillis()
+        if (now < backoffUntilMillis) return null
+        val recentlySynced = now - lastSyncFinishedAt < MIN_OPEN_INTERVAL_MS
+        if (recentlySynced && !dirty) return null
+        return syncNowInternal(
+            respectBackoff = true,
+            respectOpenInterval = true,
+            requireDirty = false,
+        )
+    }
+
+    private suspend fun syncNowInternal(
+        respectBackoff: Boolean,
+        respectOpenInterval: Boolean,
+        requireDirty: Boolean,
+    ): Outcome? = mutex.withLock {
+        val checkNow = nowMillis()
+        if (respectBackoff && checkNow < backoffUntilMillis) return@withLock null
+        if (requireDirty && !dirty) return@withLock null
+        if (respectOpenInterval && !dirty && checkNow - lastSyncFinishedAt < MIN_OPEN_INTERVAL_MS) {
+            return@withLock null
+        }
+
         val outcome = try {
             doSync()
         } catch (e: Exception) {
@@ -145,19 +179,6 @@ class SyncManager(
             else -> Unit
         }
         outcome
-    }
-
-    /**
-     * Sync for app open / return to the foreground. Skips (returns null)
-     * during the failure backoff, and when a pass ran very recently with
-     * nothing new to publish, so resuming the app doesn't hammer the folder.
-     */
-    suspend fun syncOnOpen(): Outcome? {
-        val now = nowMillis()
-        if (now < backoffUntilMillis) return null
-        val recentlySynced = now - lastSyncFinishedAt < MIN_OPEN_INTERVAL_MS
-        if (recentlySynced && !dirty) return null
-        return syncNow()
     }
 
     /** The user picked a new sync folder or turned sync off: forget backoff and notice state. */
@@ -238,10 +259,14 @@ class SyncManager(
         appScope.launch { syncAutomatic() }
     }
 
-    /** Automatic (non-explicit) passes honour the failure backoff. */
+    /** Automatic (non-explicit) passes honour the failure backoff and skip if already flushed. */
     private suspend fun syncAutomatic() {
-        if (nowMillis() < backoffUntilMillis) return
-        syncNow()
+        if (nowMillis() < backoffUntilMillis || !dirty) return
+        syncNowInternal(
+            respectBackoff = true,
+            respectOpenInterval = false,
+            requireDirty = true,
+        )
     }
 
     /**
@@ -317,8 +342,6 @@ class SyncManager(
             published = published,
             now = now,
         )
-        applyMerged(local, mergedChapters)
-        applyLibrary(localLibrary, mergedLibrary)
 
         val layoutKey = LayoutPreferenceTransfer.BLOCK
         val remoteBlock = remote.unknownFields[layoutKey]
@@ -347,6 +370,11 @@ class SyncManager(
             SyncFileStore.WriteResult.Conflict -> return null
             SyncFileStore.WriteResult.Failed -> return Outcome.FAILED
         }
+        // Apply merged chapter, library, layout, and published state only after
+        // conditional publication succeeds so a conflict retry or failed write
+        // never leaves local DB state diverged from the published record.
+        applyMerged(local, mergedChapters)
+        applyLibrary(localLibrary, mergedLibrary)
         // Reconcile against the current store after publication, including edits during the write.
         if (remoteLayout != null && mergedLayout != null) {
             layoutPreferences.importLayout(mergedLayout)
@@ -443,11 +471,11 @@ class SyncManager(
      * the bookmark could never reach the other device.
      */
     private suspend fun loadLocalSnapshot(published: SyncPublishedState, now: Instant): LocalSnapshot {
-        // A chapter this device last published as bookmarked must stay in
-        // the snapshot after its bookmark is cleared, even with no other
-        // progress: the cleared bookmark is the change to publish.
+        // A chapter this device last published with a bookmark (or a clocked
+        // un-bookmark) must stay in the snapshot even with no other progress:
+        // the cleared bookmark and its clock are what beat stale remote copies.
         val publishedBookmarked = published.bookmarks
-            .filter { it.bookmark }
+            .filter { it.bookmark || it.updatedAt != null }
             .map { SyncKey(it.mangaId, it.url) }
             .toSet()
         val libraryManga = mangaRepository.getLibraryManga().map { it.manga }

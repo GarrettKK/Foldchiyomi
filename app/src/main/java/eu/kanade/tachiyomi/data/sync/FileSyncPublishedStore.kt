@@ -6,6 +6,10 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,6 +36,8 @@ class FileSyncPublishedStore(
     private val json = Json { ignoreUnknownKeys = true }
     private val file: File
         get() = File(context.filesDir, FILE_NAME)
+    private val tempFile: File
+        get() = File(context.filesDir, TEMP_FILE_NAME)
 
     private val mutex = Mutex()
     private var cached: SyncPublishedState? = null
@@ -56,9 +62,32 @@ class FileSyncPublishedStore(
         mutex.withLock {
             cached = state
             withContext(Dispatchers.IO) {
+                val target = file
+                val tmp = tempFile
                 try {
-                    file.writeText(json.encodeToString(state))
+                    target.parentFile?.mkdirs()
+                    val encoded = json.encodeToString(state).encodeToByteArray()
+                    FileOutputStream(tmp).use { out ->
+                        out.write(encoded)
+                        out.flush()
+                        out.fd.sync()
+                    }
+                    try {
+                        Files.move(
+                            tmp.toPath(),
+                            target.toPath(),
+                            StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING,
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(
+                            tmp.toPath(),
+                            target.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                        )
+                    }
                 } catch (e: Exception) {
+                    tmp.delete()
                     logcat(LogPriority.ERROR, e) { "Failed to save sync published state" }
                 }
             }
@@ -71,6 +100,7 @@ class FileSyncPublishedStore(
             withContext(Dispatchers.IO) {
                 try {
                     file.delete()
+                    tempFile.delete()
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e) { "Failed to clear sync published state" }
                 }
@@ -80,5 +110,6 @@ class FileSyncPublishedStore(
 
     private companion object {
         const val FILE_NAME = "inkcurl-sync-published.json"
+        const val TEMP_FILE_NAME = "inkcurl-sync-published.json.tmp"
     }
 }

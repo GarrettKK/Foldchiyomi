@@ -46,9 +46,16 @@ class MangaRepositoryImpl(
 
     override suspend fun getMangasByIds(ids: List<Long>): List<Manga> {
         if (ids.isEmpty()) return emptyList()
-        return database.mangaQueries
-            .getMangasByIds(ids, MangaMapper::mapManga)
-            .awaitAsList()
+        if (ids.size <= SQLITE_BIND_CHUNK_SIZE) {
+            return database.mangaQueries
+                .getMangasByIds(ids, MangaMapper::mapManga)
+                .awaitAsList()
+        }
+        return ids.chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { chunk ->
+            database.mangaQueries
+                .getMangasByIds(chunk, MangaMapper::mapManga)
+                .awaitAsList()
+        }
     }
 
     override fun getMangaByIdAsFlow(id: Long): Flow<Manga> {
@@ -320,5 +327,9 @@ class MangaRepositoryImpl(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val SQLITE_BIND_CHUNK_SIZE = 500
     }
 }

@@ -40,7 +40,9 @@ class ChapterRepositoryImpl(
     ): List<Chapter> {
         return database.transactionWithResult {
             if (removedIds.isNotEmpty()) {
-                database.chapterQueries.removeChaptersWithIds(removedIds)
+                removedIds.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                    database.chapterQueries.removeChaptersWithIds(chunk)
+                }
             }
             val existing = added.map { it.mangaId }
                 .distinct()
@@ -189,4 +191,8 @@ class ChapterRepositoryImpl(
         scanlator = remoteScanlator,
         memo = remoteMemo,
     )
+
+    private companion object {
+        const val SQLITE_BIND_CHUNK_SIZE = 500
+    }
 }
