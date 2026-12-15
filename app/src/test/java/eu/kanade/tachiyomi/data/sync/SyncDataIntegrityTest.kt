@@ -656,6 +656,11 @@ class SyncDataIntegrityTest {
             }
         }
 
+        override fun isDocumentInTree(treeUri: String, documentUri: String): Boolean {
+            checkAccess()
+            return documentUri == "doc://1"
+        }
+
         override fun openInputStream(documentUri: String): InputStream? {
             checkAccess()
             val data = bytes ?: return null
