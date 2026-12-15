@@ -166,18 +166,20 @@ class DocumentsContractSyncDocumentProvider(
         }
         if (docTreeId != treeDocId) return false
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(tree, treeDocId)
-        // The ContentResolver overload of isChildDocument is API 29+; on
-        // API 26–28 use the Uri overload it replaced. Operational failures
-        // (anything other than UnsupportedOperationException) propagate to
-        // the caller: a failed membership check is indeterminate, not
-        // evidence that the document is absent, and the store turns it into
-        // an Unavailable result instead of forgetting the remembered URI.
+        // isChildDocument is API 29+ and there is no public membership API
+        // before that, so on API 26–28 the authority and tree document ID
+        // checks above are the membership evidence — the same fallback used
+        // below for providers that do not implement isChildDocument.
+        // Operational failures (anything other than
+        // UnsupportedOperationException) propagate to the caller: a failed
+        // membership check is indeterminate, not evidence that the document
+        // is absent, and the store turns it into an Unavailable result
+        // instead of forgetting the remembered URI.
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 DocumentsContract.isChildDocument(resolver, parentUri, doc)
             } else {
-                @Suppress("DEPRECATION")
-                DocumentsContract.isChildDocument(parentUri, doc)
+                true
             }
         } catch (_: UnsupportedOperationException) {
             // Some SAF providers do not implement isChildDocument; the matching
