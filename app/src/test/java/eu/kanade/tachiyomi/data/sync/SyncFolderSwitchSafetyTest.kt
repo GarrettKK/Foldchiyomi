@@ -94,13 +94,13 @@ class SyncFolderSwitchSafetyTest {
             ),
             appScope = backgroundScope,
         )
-        device.manager.nowMillis = { NOW_MS }
+        device.manager.nowMillis = { RESEED_MS }
 
         // Publish and reseed under folder A.
         device.manager.syncNow() shouldBe SyncManager.Outcome.SUCCESS
         device.manager.reseedAfterRestore()
         published.state.folderUri shouldBe TREE_A
-        published.state.authoritativeAt shouldBe Instant.ofEpochMilli(NOW_MS).toString()
+        published.state.authoritativeAt shouldBe Instant.ofEpochMilli(RESEED_MS).toString()
 
         // Switch preference to B without onFolderChanged() completing (simulating process kill),
         // remove a-book locally, and restart a fresh SyncManager on B.
@@ -109,7 +109,7 @@ class SyncFolderSwitchSafetyTest {
         device.mangaRepo.books[1] = device.mangaRepo.books.getValue(1).copy(favoriteAt = null)
 
         val restarted = device.newManager()
-        restarted.nowMillis = { NOW_MS }
+        restarted.nowMillis = { RESEED_MS }
         restarted.syncNow() shouldBe SyncManager.Outcome.SUCCESS
 
         val fileB = provider.decoded(TREE_B)
@@ -598,6 +598,9 @@ class SyncFolderSwitchSafetyTest {
         const val FAV_STALE = 1_760_000_000_000L
         const val T_OLD_ISO = "2026-11-01T00:00:00Z"
         const val NOW_MS = 1_765_000_000_000L
+        // After T_OLD_ISO (2026-11-01): a reseed clock later than the tombstone,
+        // so leaked reseed authority would supersede it and the test would notice.
+        const val RESEED_MS = 1_793_577_600_000L
     }
 
     // endregion

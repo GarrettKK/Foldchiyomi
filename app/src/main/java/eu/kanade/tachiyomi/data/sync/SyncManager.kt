@@ -28,6 +28,7 @@ import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import java.time.Instant
+import java.util.Collections
 import java.util.Date
 import java.util.concurrent.atomic.AtomicLong
 
@@ -88,8 +89,21 @@ class SyncManager(
      */
     private val folderEpoch = AtomicLong(0L)
 
-    @Volatile
-    private var pendingClearJob: Job? = null
+    /**
+     * Every folder-clear job not yet known complete. A single tracked job is
+     * not enough: replacing it would hide an earlier clear, which could then
+     * land after a later reseed and erase it. Clears remove themselves on
+     * completion; [awaitPendingClears] joins the whole set.
+     */
+    private val pendingClearJobs = Collections.synchronizedList(mutableListOf<Job>())
+
+    private suspend fun awaitPendingClears() {
+        while (true) {
+            val jobs = synchronized(pendingClearJobs) { pendingClearJobs.toList() }
+            if (jobs.isEmpty()) return
+            jobs.forEach { it.join() }
+        }
+    }
 
     /** Wall clock, behind a var so tests can drive the backoff window. */
     internal var nowMillis: () -> Long = System::currentTimeMillis
@@ -127,7 +141,7 @@ class SyncManager(
      * they are how a recovered folder proves itself and resets it.
      */
     suspend fun syncNow(): Outcome = mutex.withLock {
-        pendingClearJob?.join()
+        awaitPendingClears()
         val passEpoch = folderEpoch.get()
         val outcome = try {
             doSync(passEpoch)
@@ -188,7 +202,9 @@ class SyncManager(
         // The published record describes the OLD folder's file. Against a
         // new folder the next pass must be a first sync — additive, minting
         // no tombstones from a record that belongs to another file.
-        pendingClearJob = appScope.launch { publishedStore.clear() }
+        val clearJob = appScope.launch { publishedStore.clear() }
+        pendingClearJobs += clearJob
+        clearJob.invokeOnCompletion { pendingClearJobs.remove(clearJob) }
     }
 
     /**
@@ -209,7 +225,7 @@ class SyncManager(
      */
     suspend fun reseedAfterRestore() {
         mutex.withLock {
-            pendingClearJob?.join()
+            awaitPendingClears()
             val passEpoch = folderEpoch.get()
             val sessionFolderUri = preferences.syncFolderUri.get()
             val nowIso = Instant.ofEpochMilli(nowMillis()).toString()

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.sync
 
 import android.content.Context
 import android.database.Cursor
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import dev.zacsweers.metro.Inject
@@ -165,15 +166,24 @@ class DocumentsContractSyncDocumentProvider(
         }
         if (docTreeId != treeDocId) return false
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(tree, treeDocId)
+        // The ContentResolver overload of isChildDocument is API 29+; on
+        // API 26–28 use the Uri overload it replaced. Operational failures
+        // (anything other than UnsupportedOperationException) propagate to
+        // the caller: a failed membership check is indeterminate, not
+        // evidence that the document is absent, and the store turns it into
+        // an Unavailable result instead of forgetting the remembered URI.
         return try {
-            DocumentsContract.isChildDocument(resolver, parentUri, doc)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                DocumentsContract.isChildDocument(resolver, parentUri, doc)
+            } else {
+                @Suppress("DEPRECATION")
+                DocumentsContract.isChildDocument(parentUri, doc)
+            }
         } catch (_: UnsupportedOperationException) {
             // Some SAF providers do not implement isChildDocument; the matching
             // tree authority and tree document ID still confirm the URI was
             // constructed under this picked tree.
             true
-        } catch (_: Exception) {
-            false
         }
     }
 
