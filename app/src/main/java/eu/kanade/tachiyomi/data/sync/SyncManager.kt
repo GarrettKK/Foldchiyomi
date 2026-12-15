@@ -192,7 +192,7 @@ class SyncManager(
             }
             else -> Unit
         }
-        outcome
+        return outcome
     }
 
     /**
