@@ -785,6 +785,134 @@ class JaNaiPageUpscalerPipelineTest {
     }
 
     @Test
+    fun `direct RGBA path is byte-identical to real lossless PNG encode-decode round-trip and preserves passthrough`() {
+        val width = 320
+        val height = 480
+        val srcPixels = IntArray(width * height) { idx ->
+            val x = idx % width
+            val y = idx / width
+            val r = (x * 5 + y * 3) and 0xFF
+            val g = (x * 11 + y * 7 + 40) and 0xFF
+            val b = ((x xor y) * 13 + 17) and 0xFF
+            (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+
+        fun encodeRealPng(pixels: IntArray, w: Int, h: Int): ByteArray {
+            val img = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            img.setRGB(0, 0, w, h, pixels, 0, w)
+            val out = ByteArrayOutputStream()
+            javax.imageio.ImageIO.write(img, "png", out)
+            return out.toByteArray()
+        }
+
+        fun decodeRealPngToRgbaBytes(pngBytes: ByteArray): ByteArray {
+            val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(pngBytes))
+            val argb = IntArray(img.width * img.height)
+            img.getRGB(0, 0, img.width, img.height, argb, 0, img.width)
+            val buf = JaNaiPageUpscaler.argbToDirectRgbaBuffer(argb)
+            val rgba = ByteArray(buf.remaining())
+            buf.get(rgba)
+            return rgba
+        }
+
+        val inputPng = encodeRealPng(srcPixels, width, height)
+        val modelDir = File(tempDir, "png-equiv-models").apply { mkdirs() }
+        val cacheDir = File(tempDir, "png-equiv-cache")
+        val cache = JaNaiUpscaledPageCache(cacheDir, maxSizeBytes = 32L * 1024L * 1024L)
+        val encodeCalls = AtomicInteger(0)
+        val realCodec = object : JaNaiBitmapCodec {
+            override fun decodeBounds(rawBytes: ByteArray): JaNaiImageBounds {
+                val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(rawBytes))
+                return JaNaiImageBounds(img.width, img.height)
+            }
+
+            override fun decodeRgba(rawBytes: ByteArray): JaNaiDecodedRgba {
+                val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(rawBytes))
+                val argb = IntArray(img.width * img.height)
+                img.getRGB(0, 0, img.width, img.height, argb, 0, img.width)
+                return JaNaiDecodedRgba(img.width, img.height, argb)
+            }
+
+            override fun encodePng(pixels: IntArray, width: Int, height: Int): ByteArray {
+                encodeCalls.incrementAndGet()
+                return encodeRealPng(pixels, width, height)
+            }
+        }
+
+        val runtime = FakeOrtRuntime(OnnxJavaType.FLOAT16, OnnxJavaType.FLOAT16, Nearest2xVerifier(false))
+        val upscaler = JaNaiPageUpscaler(
+            modelLookup = FakeModelLookup(modelDir, setOf(JaNaiModelVariant.ILLUSTRATION_V3_SPAN_S_DENOISE)),
+            upscaledPageCache = cache,
+            coordinator = null,
+            bitmapCodec = realCodec,
+            ortRuntime = runtime,
+        )
+
+        // Before path: synchronous PNG encode + PNG decode round-trip
+        val legacyStartNs = System.nanoTime()
+        val legacyOutcome = upscaler.maybeUpscaleBytes(
+            pageIdentity = null,
+            rawBytes = inputPng,
+            budget = constrainedBudget,
+            sourceHint = JaNaiSourceMetadataHint(width = width, height = height),
+            skipSynchronousPngEncode = false,
+        ).shouldBeInstanceOf<JaNaiUpscaleOutcome.Upscaled>()
+        val legacyRgbaBytes = decodeRealPngToRgbaBytes(legacyOutcome.bytes)
+        val legacyRoundTripMs = (System.nanoTime() - legacyStartNs) / 1_000_000.0
+        encodeCalls.get() shouldBe 1
+
+        // After path (production WebGpuViewer path): direct RGBA handoff + async disk cache
+        val identity = JaNaiPageIdentity(sourceId = 9L, mangaId = 42L, chapterKey = "id:99", pageIndex = 0)
+        val directStartNs = System.nanoTime()
+        val directOutcome = upscaler.maybeUpscaleBytes(
+            pageIdentity = identity,
+            rawBytes = inputPng,
+            budget = constrainedBudget,
+            sourceHint = JaNaiSourceMetadataHint(width = width, height = height),
+            skipSynchronousPngEncode = true,
+        ).shouldBeInstanceOf<JaNaiUpscaleOutcome.Upscaled>()
+        val directBuf = JaNaiPageUpscaler.argbToDirectRgbaBuffer(directOutcome.rgbaPixels!!)
+        val directRgbaBytes = ByteArray(directBuf.remaining())
+        directBuf.get(directRgbaBytes)
+        val directPathMs = (System.nanoTime() - directStartNs) / 1_000_000.0
+
+        directOutcome.outputWidth shouldBe width * 2
+        directOutcome.outputHeight shouldBe height * 2
+        directOutcome.variant shouldBe legacyOutcome.variant
+        directOutcome.tileCount shouldBe legacyOutcome.tileCount
+        directRgbaBytes.size shouldBe (width * 2 * height * 2 * 4)
+        directRgbaBytes.contentEquals(legacyRgbaBytes) shouldBe true
+
+        // Async disk cache persists valid lossless PNG matching the exact same RGBA8 bytes
+        kotlinx.coroutines.runBlocking { upscaler.awaitPendingCacheWritesForTest() }
+        val cachedHit = upscaler.maybeUpscaleBytes(
+            pageIdentity = identity,
+            rawBytes = inputPng,
+            budget = constrainedBudget,
+            sourceHint = JaNaiSourceMetadataHint(width = width, height = height),
+            skipSynchronousPngEncode = true,
+        ).shouldBeInstanceOf<JaNaiUpscaleOutcome.Upscaled>()
+        cachedHit.fromCache shouldBe true
+        decodeRealPngToRgbaBytes(cachedHit.bytes).contentEquals(legacyRgbaBytes) shouldBe true
+
+        // Non-Upscaled fallback remains byte-identical passthrough
+        val animatedPng = buildMinimalPng(includeActl = true, includeCicpPq = false)
+        val passthrough = upscaler.maybeUpscaleStream(
+            pageIdentity = null,
+            input = java.io.ByteArrayInputStream(animatedPng),
+            budget = constrainedBudget,
+        )
+        passthrough.outcome.shouldBeInstanceOf<JaNaiUpscaleOutcome.Skipped>()
+        passthrough.stream.readBytes().contentEquals(animatedPng) shouldBe true
+
+        println(
+            "JANAI_PNG_ROUNDTRIP_BENCH (JVM x86_64 ${width * 2}x${height * 2}): " +
+                "legacy_png_roundtrip=${"%.2f".format(legacyRoundTripMs)}ms vs " +
+                "direct_rgba=${"%.2f".format(directPathMs)}ms (0 byte diff across ${directRgbaBytes.size} bytes)",
+        )
+    }
+
+    @Test
     fun `missing weights pre-check and bounds check prevent unnecessary decoding and call order recycles before ORT`() {
         val emptyDir = File(tempDir, "no-weights").apply { mkdirs() }
         val noModelCodec = CountingStubCodec()
