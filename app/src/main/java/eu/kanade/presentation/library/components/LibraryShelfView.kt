@@ -7,8 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,18 +16,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,15 +37,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,15 +75,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.ui.library.LibraryItem
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.CollectionsBookmark
 import mihon.icons.materialsymbols.rounded.ViewModule
-import kotlin.math.abs
 import tachiyomi.domain.manga.model.MangaCover as MangaCoverModel
 
 enum class LibraryViewMode {
@@ -115,7 +121,7 @@ fun LibraryViewModeToggle(
             onClick = { onModeChange(LibraryViewMode.Grid) },
         )
         ViewModeSegment(
-            label = "Shelf",
+            label = "My Shelf",
             icon = MaterialSymbols.Rounded.CollectionsBookmark,
             selected = mode == LibraryViewMode.Shelf,
             onClick = { onModeChange(LibraryViewMode.Shelf) },
@@ -243,7 +249,35 @@ fun LibraryShelfView(
 
     val coercedIndex = activeIndex.coerceIn(0, items.lastIndex)
     val activeItem = items[coercedIndex]
-    val activeManga = activeItem.libraryManga.manga
+    val groups = remember(items, magazineIds) {
+        shelfGroups(
+            items.map { item ->
+                val manga = item.libraryManga.manga
+                ShelfTitle(manga.source, item.sourceLanguage, manga.title, item.id in magazineIds)
+            },
+        )
+    }
+    val covers = remember(items, groups) { groups.map { items[it.first()] } }
+    val seriesIndex = remember(groups, coercedIndex) { groups.indexOfFirst { coercedIndex in it } }
+    val group = groups[seriesIndex]
+    val activeManga = covers[seriesIndex].libraryManga.manga
+    var expandedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val expand: () -> Unit = {
+        if (group.size > 1) expandedId = activeItem.id else onTapCover(activeItem)
+    }
+    if (expandedId == activeItem.id && group.size > 1) {
+        VolumeGallery(
+            volumes = group.map { items[it] },
+            onDismiss = { expandedId = null },
+            onSelect = { volume ->
+                expandedId = null
+                onActiveIndexChange(items.indexOfFirst { it.id == volume.id })
+                onTapCover(volume)
+            },
+        )
+    } else if (expandedId != null) {
+        LaunchedEffect(activeItem.id, group) { expandedId = null }
+    }
     val surfaceColor = MaterialTheme.colorScheme.surface
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -291,39 +325,23 @@ fun LibraryShelfView(
             // already uses this top-aligned form.
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Shelf-by-posture (Road to 2.0): a wide window — foldable open or
-            // tablet — gets the Netflix-style rail of big covers; a narrow one
-            // (phone / folded cover screen) keeps the single hero deck. The
-            // decision uses the width this pane actually gets, so the two-pane
-            // detail layout falls back to the deck in its narrower start pane.
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                if (shelfUsesRail(maxWidth.value, items.size)) {
-                    ShelfCoverRail(
-                        items = items,
-                        coercedIndex = coercedIndex,
-                        getLearnedAspect = getLearnedAspect,
-                        onAspectLearned = onAspectLearned,
-                        onActiveIndexChange = onActiveIndexChange,
-                        onTapCover = onTapCover,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    ShelfCoverDeck(
-                        items = items,
-                        coercedIndex = coercedIndex,
-                        magazineIds = magazineIds,
-                        getLearnedAspect = getLearnedAspect,
-                        onAspectLearned = onAspectLearned,
-                        onActiveIndexChange = onActiveIndexChange,
-                        onTapCover = onTapCover,
-                    )
-                }
-            }
+            ShelfCoverDeck(
+                items = covers,
+                coercedIndex = seriesIndex,
+                magazineIds = magazineIds,
+                getLearnedAspect = getLearnedAspect,
+                onAspectLearned = onAspectLearned,
+                onActiveIndexChange = { onActiveIndexChange(groups[it].first()) },
+                onTapCover = { onTapCover(activeItem) },
+                onExpand = expand,
+            )
 
             ShelfMetadataCard(
                 item = activeItem,
-                index = coercedIndex,
-                totalCount = items.size,
+                index = seriesIndex,
+                totalCount = groups.size,
+                volumeCount = group.size,
+                onExpand = expand,
                 categoryLabel = categoryLabelFor(activeItem),
                 resumeInfo = resumeInfoFor(activeItem),
                 onResumeClick = { onResumeClick(activeItem) },
@@ -378,10 +396,11 @@ private fun ShelfCoverDeck(
     onAspectLearned: (Long, Float) -> Unit,
     onActiveIndexChange: (Int) -> Unit,
     onTapCover: (LibraryItem) -> Unit,
+    onExpand: () -> Unit,
 ) {
     val density = LocalDensity.current
     val thresholdPx = with(density) { 90.dp.toPx() }
-    val flyOutPx = with(density) { 320.dp.toPx() }
+    val flyOutPx = with(density) { 480.dp.toPx() }
     val dragOffsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
@@ -398,21 +417,23 @@ private fun ShelfCoverDeck(
     val maxBackDepth = minOf(items.size - 1, 3)
     val dragProgress = (abs(dragOffsetX.value) / thresholdPx).coerceIn(0f, 1f)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(320.dp),
+            .heightIn(min = 320.dp)
+            .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         for (depth in maxBackDepth downTo 0) {
-            val itemIndex = (coercedIndex + depth) % items.size
+            val direction = if (dragOffsetX.value > 0f) -1 else 1
+            val itemIndex = (coercedIndex + direction * depth + items.size) % items.size
             val cardItem = items[itemIndex]
             val isTop = depth == 0
             val isMagazine = cardItem.id in magazineIds
             val aspect = (getLearnedAspect(cardItem.id) ?: 0.68f).coerceIn(0.45f, 1.6f)
 
-            val maxDeckHeight = 300.dp
-            val maxDeckWidth = 240.dp
+            val maxDeckHeight = maxWidth.coerceIn(300.dp, 420.dp)
+            val maxDeckWidth = (maxWidth * 0.78f).coerceAtMost(320.dp)
             val rawWidth = maxDeckHeight * aspect
             val (cardWidth, cardHeight) = if (rawWidth <= maxDeckWidth) {
                 rawWidth to maxDeckHeight
@@ -491,7 +512,11 @@ private fun ShelfCoverDeck(
                             },
                         )
                     }
-                    .clickable { onTapCover(cardItem) }
+                    .combinedClickable(
+                        onClick = { onTapCover(cardItem) },
+                        onLongClickLabel = "Explore series",
+                        onLongClick = onExpand,
+                    )
             } else {
                 Modifier
             }
@@ -589,125 +614,48 @@ internal fun shelfRailCenteredIndex(
     return itemIndices[best]
 }
 
-/**
- * Wide-window Shelf: a horizontal rail of big true-shape covers (Netflix-style,
- * about five across on a tablet, fewer in a narrower pane). The active book sits
- * centred at full size with its neighbours slightly smaller beside it; tapping a
- * neighbour centres it, tapping the centred book opens it. Emphasis is size and
- * shadow only — the art itself stays clean and uncropped. Only visible covers
- * are composed, so the rail stays light on 6 GB tablets.
- */
 @Composable
-private fun ShelfCoverRail(
-    items: List<LibraryItem>,
-    coercedIndex: Int,
-    getLearnedAspect: (Long) -> Float?,
-    onAspectLearned: (Long, Float) -> Unit,
-    onActiveIndexChange: (Int) -> Unit,
-    onTapCover: (LibraryItem) -> Unit,
-    modifier: Modifier = Modifier,
+private fun VolumeGallery(
+    volumes: List<LibraryItem>,
+    onDismiss: () -> Unit,
+    onSelect: (LibraryItem) -> Unit,
 ) {
-    BoxWithConstraints(modifier = modifier) {
-        val railWidth = maxWidth
-        val slotWidth = railWidth / shelfRailVisibleTarget(railWidth.value)
-        val coverHeight = 300.dp
-        val coverShape = RoundedCornerShape(12.dp)
-        val listState = rememberLazyListState(initialFirstVisibleItemIndex = coercedIndex)
-        val scope = rememberCoroutineScope()
-        val currentIndex by rememberUpdatedState(coercedIndex)
-        val currentOnIndexChange by rememberUpdatedState(onActiveIndexChange)
-
-        // Once scrolling settles, the cover nearest the centre becomes active
-        // so the metadata card below the rail follows the rail.
-        LaunchedEffect(listState) {
-            snapshotFlow { listState.isScrollInProgress }
-                .distinctUntilChanged()
-                .filter { !it }
-                .collect {
-                    val layout = listState.layoutInfo
-                    val centered = shelfRailCenteredIndex(
-                        itemIndices = layout.visibleItemsInfo.map { it.index },
-                        itemCentersPx = layout.visibleItemsInfo.map { it.offset + it.size / 2 },
-                        viewportCenterPx = (layout.viewportStartOffset + layout.viewportEndOffset) / 2,
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${volumes.size} volumes",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
                     )
-                    if (centered != null && centered != currentIndex) {
-                        currentOnIndexChange(centered)
-                    }
+                    TextButton(onClick = onDismiss) { Text("Back to shelf") }
                 }
-        }
-
-        LazyRow(
-            state = listState,
-            flingBehavior = rememberSnapFlingBehavior(listState),
-            contentPadding = PaddingValues(horizontal = (railWidth - slotWidth) / 2),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(320.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            itemsIndexed(
-                items = items,
-                key = { _, item -> item.id },
-                contentType = { _, _ -> "shelf_cover" },
-            ) { index, item ->
-                val isActive = index == coercedIndex
-                val aspect = (getLearnedAspect(item.id) ?: 0.68f).coerceIn(0.45f, 1.6f)
-                var itemCoverWidth = coverHeight * aspect
-                var itemCoverHeight = coverHeight
-                if (itemCoverWidth > slotWidth - 16.dp) {
-                    itemCoverWidth = slotWidth - 16.dp
-                    itemCoverHeight = itemCoverWidth / aspect
-                }
-
-                Box(
-                    modifier = Modifier
-                        .width(slotWidth)
-                        .height(320.dp),
-                    contentAlignment = Alignment.Center,
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(150.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(itemCoverWidth)
-                            .height(itemCoverHeight)
-                            .graphicsLayer {
-                                val scale = if (isActive) 1f else 0.9f
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .shadow(
-                                elevation = if (isActive) 12.dp else 4.dp,
-                                shape = coverShape,
+                    items(volumes, key = { it.id }) { volume ->
+                        val manga = volume.libraryManga.manga
+                        Column(
+                            modifier = Modifier.clickable { onSelect(volume) },
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            AsyncImage(
+                                model = manga.toCoverModel(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(0.68f),
                             )
-                            .clip(coverShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, coverShape)
-                            .semantics {
-                                selected = isActive
-                                role = Role.Button
-                            }
-                            .clickable {
-                                if (isActive) {
-                                    onTapCover(item)
-                                } else {
-                                    onActiveIndexChange(index)
-                                    scope.launch { listState.animateScrollToItem(index) }
-                                }
-                            },
-                    ) {
-                        AsyncImage(
-                            model = item.libraryManga.manga.toCoverModel(),
-                            contentDescription = item.libraryManga.manga.title,
-                            contentScale = ContentScale.Fit,
-                            onSuccess = { state ->
-                                val image = state.result.image
-                                if (image.width > 0 && image.height > 0) {
-                                    onAspectLearned(
-                                        item.id,
-                                        image.width.toFloat() / image.height.toFloat(),
-                                    )
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                            Text(
+                                text = manga.title,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
                     }
                 }
             }
@@ -720,6 +668,8 @@ private fun ShelfMetadataCard(
     item: LibraryItem,
     index: Int,
     totalCount: Int,
+    volumeCount: Int,
+    onExpand: () -> Unit,
     categoryLabel: String,
     resumeInfo: ShelfResumeInfo,
     onResumeClick: () -> Unit,
@@ -819,8 +769,11 @@ private fun ShelfMetadataCard(
             )
         }
 
+        if (volumeCount > 1) {
+            TextButton(onClick = onExpand) { Text("View all $volumeCount volumes") }
+        }
         Text(
-            text = "Flick the cover off the deck · tap to open",
+            text = if (volumeCount > 1) "Hold the cover to see all volumes" else "Swipe to browse · Tap for details",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
