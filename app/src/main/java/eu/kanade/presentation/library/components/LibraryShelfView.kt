@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -325,16 +326,20 @@ fun LibraryShelfView(
             // already uses this top-aligned form.
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            ShelfCoverDeck(
-                items = covers,
-                coercedIndex = seriesIndex,
-                magazineIds = magazineIds,
-                getLearnedAspect = getLearnedAspect,
-                onAspectLearned = onAspectLearned,
-                onActiveIndexChange = { onActiveIndexChange(groups[it].first()) },
-                onTapCover = { onTapCover(activeItem) },
-                onExpand = expand,
-            )
+            // Dispose the deck's gesture scope and drag offset if a flick's targets change.
+            val coverIds = remember(covers) { covers.map { it.id } }
+            key(groups, coverIds) {
+                ShelfCoverDeck(
+                    items = covers,
+                    coercedIndex = seriesIndex,
+                    magazineIds = magazineIds,
+                    getLearnedAspect = getLearnedAspect,
+                    onAspectLearned = onAspectLearned,
+                    onActiveIndexChange = { onActiveIndexChange(groups[it].first()) },
+                    onTapCover = { onTapCover(activeItem) },
+                    onExpand = expand,
+                )
+            }
 
             ShelfMetadataCard(
                 item = activeItem,
