@@ -50,6 +50,39 @@ class RepositoryChunkingTest {
     }
 
     @Test
+    fun `getMangasByIds returns each manga once when a duplicate id falls in a later chunk`(): Unit = runBlocking {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            Database.Schema.create(driver).await()
+            val db = DatabaseBindings.providesDatabase(driver)
+            val libraryPreferences = mockk<LibraryPreferences> {
+                every { defaultChapterFlags() } returns 0L
+            }
+            val mangaRepo = MangaRepositoryImpl(db, libraryPreferences)
+
+            val total = 1_250
+            val inserted = mangaRepo.insertNetworkManga(
+                (1..total).map { idx ->
+                    Manga.create().copy(
+                        source = 5L,
+                        url = "/manga/$idx",
+                        title = "Title $idx",
+                        remoteTitle = "Title $idx",
+                        favoriteAt = 1_700_000_000_000L + idx,
+                    )
+                },
+            )
+            // First id repeated at the end: without dedupe it lands in a
+            // later chunk and its row comes back twice.
+            val fetched = mangaRepo.getMangasByIds(inserted.map { it.id } + inserted.first().id)
+            fetched shouldHaveSize total
+            fetched.map { it.id }.toSet() shouldBe inserted.map { it.id }.toSet()
+        } finally {
+            driver.close()
+        }
+    }
+
+    @Test
     fun `chapter updateFromRemote removes more than 999 chapters via chunked SQLite queries`(): Unit = runBlocking {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         try {

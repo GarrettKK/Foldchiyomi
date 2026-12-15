@@ -219,6 +219,61 @@ class SyncDataIntegrityTest {
         tablet.chapterRepo.chapters.getValue(22).lastPageRead shouldBe 4L
     }
 
+    @Test
+    fun `reader save during publication survives applyMerged and is published by a later pass`() = runTest {
+        val store = GatedSyncStore(
+            content = SyncFileCodec.encode(
+                SyncFileData(
+                    chapters = listOf(
+                        SyncChapterEntry(
+                            mangaId = 1,
+                            url = "c1",
+                            read = false,
+                            lastPageRead = 5,
+                            readAt = Instant.ofEpochMilli(T_BASE + 20_000).toString(),
+                            bookmark = true,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val device = TestDevice(
+            store = store,
+            books = listOf(book(id = 1, url = "manga-1", favoriteAt = FAV)),
+            chapters = listOf(chapter(id = 11, mangaId = 1, url = "c1", read = false, page = 1)),
+            histories = listOf(history(11, Instant.ofEpochMilli(T_BASE))),
+            appScope = backgroundScope,
+        )
+        device.manager.nowMillis = { T_BASE + 30_000 }
+
+        // Park the pass right before its conditional write.
+        val writeGate = CompletableDeferred<Unit>()
+        store.nextWriteGate = writeGate
+        store.nextWriteEntered = CompletableDeferred()
+        val pass = async { device.manager.syncNow() }
+        store.nextWriteEntered!!.await()
+
+        // Reader commits a newer save while publication is in flight.
+        device.chapterRepo.chapters[11] = device.chapterRepo.chapters.getValue(11)
+            .copy(read = true, lastPageRead = 20)
+        device.manager.onReaderProgressSaved()
+
+        writeGate.complete(Unit)
+        pass.await() shouldBe SyncManager.Outcome.SUCCESS
+
+        // The pre-write merged snapshot (page 5) must not clobber the save.
+        device.chapterRepo.chapters.getValue(11).lastPageRead shouldBe 20L
+        device.chapterRepo.chapters.getValue(11).read shouldBe true
+
+        // The save stayed dirty (generation advanced mid-pass), so the
+        // scheduled debounce runs a second pass instead of being
+        // suppressed by the first pass's success clearing the flag.
+        store.readCount shouldBe 1
+        advanceTimeBy(10_001L)
+        runCurrent()
+        store.readCount shouldBe 2
+    }
+
     // endregion
 
     // region 3. Offline reading followed by reconnection

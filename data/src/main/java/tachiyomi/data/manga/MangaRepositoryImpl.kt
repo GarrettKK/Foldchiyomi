@@ -46,12 +46,15 @@ class MangaRepositoryImpl(
 
     override suspend fun getMangasByIds(ids: List<Long>): List<Manga> {
         if (ids.isEmpty()) return emptyList()
-        if (ids.size <= SQLITE_BIND_CHUNK_SIZE) {
+        // Dedupe first: a duplicate split across chunks would otherwise
+        // return the same row twice, unlike the old single IN query.
+        val distinctIds = ids.distinct()
+        if (distinctIds.size <= SQLITE_BIND_CHUNK_SIZE) {
             return database.mangaQueries
-                .getMangasByIds(ids, MangaMapper::mapManga)
+                .getMangasByIds(distinctIds, MangaMapper::mapManga)
                 .awaitAsList()
         }
-        return ids.chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { chunk ->
+        return distinctIds.chunked(SQLITE_BIND_CHUNK_SIZE).flatMap { chunk ->
             database.mangaQueries
                 .getMangasByIds(chunk, MangaMapper::mapManga)
                 .awaitAsList()

@@ -87,6 +87,15 @@ class SyncManager(
     @Volatile
     private var dirty = false
 
+    /**
+     * Bumped by every reader save. A pass captures it at start and may only
+     * clear [dirty] on success when it is unchanged — a save that landed
+     * during the pass was never in its snapshot and must stay pending, so
+     * the debounce/background guards still publish it in a later pass.
+     */
+    @Volatile
+    private var changeGeneration = 0L
+
     @Volatile
     private var lastSyncFinishedAt = 0L
 
@@ -150,6 +159,7 @@ class SyncManager(
             return@withLock null
         }
 
+        val generationAtStart = changeGeneration
         val outcome = try {
             doSync()
         } catch (e: Exception) {
@@ -165,7 +175,10 @@ class SyncManager(
         preferences.lastSyncAt.set(now)
         when (outcome) {
             Outcome.SUCCESS -> {
-                dirty = false
+                // Acknowledge only the edits this pass covered: a save that
+                // advanced the generation mid-pass keeps the dirty flag, so
+                // its scheduled debounce / a later automatic pass still runs.
+                if (changeGeneration == generationAtStart) dirty = false
                 degradedNoticeReady = false
                 degradedNotified = false
                 backoffUntilMillis = 0L
@@ -244,6 +257,7 @@ class SyncManager(
 
     /** Called after the reader saves a page: publish soon, but never per page turn. */
     fun onReaderProgressSaved() {
+        changeGeneration++
         dirty = true
         debounceJob?.cancel()
         debounceJob = appScope.launch {
@@ -445,16 +459,26 @@ class SyncManager(
                 chapter.lastPageRead == entry.lastPageRead &&
                 chapter.bookmark == entry.bookmark
             ) {
-                null
-            } else {
-                ChapterUpdate(chapter.id) {
-                    read = entry.read
-                    lastPageRead = entry.lastPageRead
-                    // The merged bookmark follows its own clock (OR only
-                    // where no clock exists), so applying it can clear a
-                    // bookmark the other device removed as well as set one.
-                    bookmark = entry.bookmark
-                }
+                return@mapNotNull null
+            }
+            // Publication happens between the snapshot and this apply, and
+            // the sync mutex does not exclude reader writes: if the row no
+            // longer matches the snapshot, a save landed during the write
+            // and wins locally. The next pass merges it against the file.
+            val current = chapterRepository.getChapterById(chapter.id) ?: return@mapNotNull null
+            if (current.read != chapter.read ||
+                current.lastPageRead != chapter.lastPageRead ||
+                current.bookmark != chapter.bookmark
+            ) {
+                return@mapNotNull null
+            }
+            ChapterUpdate(chapter.id) {
+                read = entry.read
+                lastPageRead = entry.lastPageRead
+                // The merged bookmark follows its own clock (OR only
+                // where no clock exists), so applying it can clear a
+                // bookmark the other device removed as well as set one.
+                bookmark = entry.bookmark
             }
         }
         if (updates.isNotEmpty()) {
@@ -612,22 +636,48 @@ class SyncManager(
         val sourceInstalled = mutableMapOf<Long, Boolean>()
 
         merged.manga.forEach { entry ->
-            val row = resolveRow(entry.key()) ?: insertFromEntry(entry) ?: return@forEach
+            val snapshotRow = resolveRow(entry.key())
+            val row = snapshotRow ?: insertFromEntry(entry) ?: return@forEach
+            // Re-read the row: publication happened between the snapshot and
+            // this apply, and library edits are not excluded by the sync
+            // mutex. Fields the user changed during the write keep their
+            // current values; the next pass merges them against the file.
+            val currentRow = if (snapshotRow != null) {
+                runCatching { mangaRepository.getMangaById(row.id) }.getOrNull() ?: row
+            } else {
+                row
+            }
 
-            if (entry.favoriteAt != null && row.favoriteAt != entry.favoriteAt) {
+            if (entry.favoriteAt != null && row.favoriteAt != entry.favoriteAt &&
+                currentRow.favoriteAt == row.favoriteAt
+            ) {
                 mangaRepository.update(MangaUpdate(row.id) { favoriteAt = entry.favoriteAt })
             }
             // The reader's layer merges per field, this device first — the
             // restore precedent, applied at the row so a book matched by
             // unique url (whose snapshot entry carries a different key)
-            // still unions correctly.
-            val mergedEdits = row.userEdits.mergedWith(entry.userEdits)
-            if (mergedEdits != row.userEdits) {
+            // still unions correctly. Merge against the current row, so an
+            // edit made during publication is the "this device" side.
+            val mergedEdits = currentRow.userEdits.mergedWith(entry.userEdits)
+            if (mergedEdits != currentRow.userEdits) {
                 mangaRepository.updateUserMetadata(row.id, mergedEdits)
             }
             val desiredCategoryIds = entry.categories.mapNotNull { categoryIdByName[it] }
             val currentCategoryIds = categoryRepository.getCategoriesByMangaId(row.id).map { it.id }
-            if (currentCategoryIds.toSet() != desiredCategoryIds.toSet()) {
+            // Skip the assignment only when it changed during publication:
+            // the snapshot's assignment for this book is what the merge was
+            // authorized to replace. A differing current set is a concurrent
+            // library edit and survives; the next pass publishes it.
+            val snapshotCategoryIds = (
+                localLibrary.entries.firstOrNull { it.key() == SyncMangaKey(row.source, row.url) }
+                    ?: localLibrary.entries.filter { it.url == row.url }.singleOrNull()
+                )
+                ?.categories
+                ?.mapNotNull { categoryIdByName[it] }
+                ?.toSet()
+            val categoriesEditedDuringWrite = snapshotRow != null && snapshotCategoryIds != null &&
+                currentCategoryIds.toSet() != snapshotCategoryIds
+            if (!categoriesEditedDuringWrite && currentCategoryIds.toSet() != desiredCategoryIds.toSet()) {
                 mangaRepository.setMangaCategories(row.id, desiredCategoryIds)
             }
 
