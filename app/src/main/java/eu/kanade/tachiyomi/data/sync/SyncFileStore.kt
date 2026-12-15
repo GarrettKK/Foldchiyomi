@@ -218,18 +218,23 @@ class SafSyncFileStore(
         // recently modified wins, deterministically.
         val chosen = matches.maxWithOrNull(compareBy({ it.lastModified }, { it.uri }))
         if (chosen != null) {
-            preferences.syncFileUri.set(chosen.uri)
+            rememberFileUri(treeUri, chosen.uri)
             return chosen.uri
         }
 
         // The listing holds no sync file — either there genuinely is none
         // yet, or the provider's listing lags behind a recent create. A
-        // remembered URI that still validates covers the lag case.
+        // remembered URI that still validates AND belongs to this tree
+        // covers the lag case without ever adopting another folder's file (H2/T3).
         val remembered = preferences.syncFileUri.get()
         if (remembered.isNotBlank()) {
-            val doc = provider.queryDocument(remembered)
-            if (doc != null && doc.displayName == SyncFileStore.FILE_NAME && !doc.isDirectory) {
-                return remembered
+            if (provider.isDocumentInTree(treeUri, remembered)) {
+                val doc = provider.queryDocument(remembered)
+                if (doc != null && doc.displayName == SyncFileStore.FILE_NAME && !doc.isDirectory) {
+                    return remembered
+                }
+            } else if (preferences.syncFolderUri.get() == treeUri) {
+                preferences.syncFileUri.set("")
             }
         }
 
@@ -247,8 +252,19 @@ class SafSyncFileStore(
             }
             return null
         }
-        preferences.syncFileUri.set(createdUri)
+        rememberFileUri(treeUri, createdUri)
         return createdUri
+    }
+
+    /**
+     * Remembers [fileUri] only while [treeUri] is still the picked folder, so a
+     * late in-flight resolve on an old folder cannot repopulate [SyncPreferences.syncFileUri]
+     * after the picker switched folders and cleared it.
+     */
+    private fun rememberFileUri(treeUri: String, fileUri: String) {
+        if (preferences.syncFolderUri.get() == treeUri) {
+            preferences.syncFileUri.set(fileUri)
+        }
     }
 
     private companion object {

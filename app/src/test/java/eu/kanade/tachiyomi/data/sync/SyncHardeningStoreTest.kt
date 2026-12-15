@@ -200,6 +200,9 @@ class SyncHardeningStoreTest {
         override fun queryDocument(documentUri: String): SyncDocumentProvider.Document? =
             items.firstOrNull { it.uri == documentUri }?.toDocument()
 
+        override fun isDocumentInTree(treeUri: String, documentUri: String): Boolean =
+            items.any { it.tree == treeUri && it.uri == documentUri }
+
         override fun openInputStream(documentUri: String): InputStream? {
             val item = items.firstOrNull { it.uri == documentUri } ?: return null
             return ByteArrayInputStream(item.bytes)
