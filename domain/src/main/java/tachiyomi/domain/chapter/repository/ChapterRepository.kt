@@ -20,6 +20,9 @@ interface ChapterRepository {
 
     suspend fun getChapterByMangaId(mangaId: Long, applyScanlatorFilter: Boolean = false): List<Chapter>
 
+    suspend fun getChaptersByMangaIds(mangaIds: List<Long>): List<Chapter> =
+        mangaIds.distinct().flatMap { getChapterByMangaId(it) }
+
     suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary
 
     suspend fun getScanlatorsByMangaId(mangaId: Long): List<String>

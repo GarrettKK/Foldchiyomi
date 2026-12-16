@@ -23,6 +23,9 @@ interface HistoryRepository {
 
     suspend fun getHistoryByMangaId(mangaId: Long): List<History>
 
+    suspend fun getHistoryByMangaIds(mangaIds: List<Long>): List<History> =
+        mangaIds.distinct().flatMap { getHistoryByMangaId(it) }
+
     fun observeHistoryByMangaId(mangaId: Long): Flow<List<History>> = flow { emit(getHistoryByMangaId(mangaId)) }
 
     suspend fun resetHistory(historyId: Long)

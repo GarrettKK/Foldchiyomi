@@ -25,6 +25,7 @@ import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import java.time.Instant
@@ -368,8 +369,8 @@ class SyncManager(
         // One instant per pass: the clocks minted for bookmark and
         // category changes, and the library merge's own `now`, agree.
         val now = Instant.ofEpochMilli(nowMillis())
-        val local = loadLocalSnapshot(published, now)
         val localLibrary = loadLocalLibrarySnapshot()
+        val local = loadLocalSnapshot(published, now, localLibrary.libraryManga)
 
         val remote: SyncFileData
         val read = fileStore.read()
@@ -553,7 +554,11 @@ class SyncManager(
      * a bookmarked chapter with no reading progress must still publish, or
      * the bookmark could never reach the other device.
      */
-    private suspend fun loadLocalSnapshot(published: SyncPublishedState, now: Instant): LocalSnapshot {
+    private suspend fun loadLocalSnapshot(
+        published: SyncPublishedState,
+        now: Instant,
+        libraryManga: List<Manga>,
+    ): LocalSnapshot {
         // A chapter this device last published with a bookmark (or a clocked
         // un-bookmark) must stay in the snapshot even with no other progress:
         // the cleared bookmark and its clock are what beat stale remote copies.
@@ -561,28 +566,29 @@ class SyncManager(
             .filter { it.bookmark || it.updatedAt != null }
             .map { SyncKey(it.mangaId, it.url) }
             .toSet()
-        val libraryManga = mangaRepository.getLibraryManga().map { it.manga }
         val readOutsideLibrary = mangaRepository.getReadMangaNotInLibrary()
         val allManga = (libraryManga + readOutsideLibrary).distinctBy { it.id }
+        val mangaIds = allManga.map { it.id }
 
         val entries = mutableListOf<SyncChapterEntry>()
         val chapterByKey = mutableMapOf<SyncKey, Chapter>()
         val chaptersByUrl = mutableMapOf<String, MutableList<Chapter>>()
 
-        for (manga in allManga) {
-            val chapters = chapterRepository.getChapterByMangaId(manga.id)
-            val readAtByChapterId = historyRepository.getHistoryByMangaId(manga.id)
+        if (mangaIds.isNotEmpty()) {
+            val allChapters = chapterRepository.getChaptersByMangaIds(mangaIds)
+            val readAtByChapterId = historyRepository.getHistoryByMangaIds(mangaIds)
                 .mapNotNull { history -> history.readAt?.let { history.chapterId to it } }
                 .groupBy({ it.first }, { it.second })
                 .mapValues { (_, dates) -> dates.max() }
 
-            for (chapter in chapters) {
-                chapterByKey[SyncKey(chapter.mangaId, chapter.url)] = chapter
+            for (chapter in allChapters) {
+                val key = SyncKey(chapter.mangaId, chapter.url)
+                chapterByKey[key] = chapter
                 chaptersByUrl.getOrPut(chapter.url) { mutableListOf() } += chapter
 
                 val readAt = readAtByChapterId[chapter.id]
                 if (chapter.read || chapter.lastPageRead > 0 || readAt != null || chapter.bookmark ||
-                    SyncKey(chapter.mangaId, chapter.url) in publishedBookmarked
+                    key in publishedBookmarked
                 ) {
                     entries += SyncChapterEntry(
                         mangaId = chapter.mangaId,
@@ -682,17 +688,35 @@ class SyncManager(
         // local library. The row itself stays — leaving the library is
         // favoriteAt null, exactly as the app's own remove does.
         val survivingKeys = merged.manga.map { it.key() }.toSet()
+        val removalUpdates = mutableListOf<MangaUpdate>()
         merged.tombstones.filter { it.kind == SyncTombstone.Kind.MANGA }.forEach { tombstone ->
             val key = SyncMangaKey(tombstone.sourceId, tombstone.url)
             if (key in survivingKeys) return@forEach
             val row = resolveRow(key) ?: return@forEach
             if (row.favoriteAt != null) {
-                mangaRepository.update(MangaUpdate(row.id) { favoriteAt = null })
+                removalUpdates += MangaUpdate(row.id) { favoriteAt = null }
             }
+        }
+        if (removalUpdates.isNotEmpty()) {
+            mangaRepository.updateAll(removalUpdates)
         }
 
         val categoryIdByName = categoryRepository.getAll().associate { it.name to it.id }
         val sourceInstalled = mutableMapOf<Long, Boolean>()
+        val stubBySourceId = mutableMapOf<Long, StubSource?>()
+
+        // Pre-fetch current category assignments for all existing rows in one
+        // batched query instead of querying per book inside the loop.
+        val existingMangaIds = merged.manga
+            .mapNotNull { resolveRow(it.key())?.id }
+            .distinct()
+        val currentCategoryIdsByMangaId = if (existingMangaIds.isEmpty()) {
+            emptyMap()
+        } else {
+            categoryRepository.getCategoryIdsByMangaIds(existingMangaIds)
+        }
+        val localEntryByKey = localLibrary.entries.associateBy { it.key() }
+        val localEntriesByUrl = localLibrary.entries.groupBy { it.url }
 
         merged.manga.forEach { entry ->
             val snapshotRow = resolveRow(entry.key())
@@ -710,6 +734,8 @@ class SyncManager(
             if (entry.favoriteAt != null && row.favoriteAt != entry.favoriteAt &&
                 currentRow.favoriteAt == row.favoriteAt
             ) {
+                // Apply immediately after the freshness check so a concurrent
+                // removal later in this loop cannot be overwritten by a deferred batch.
                 mangaRepository.update(MangaUpdate(row.id) { favoriteAt = entry.favoriteAt })
             }
             // The reader's layer merges per field, this device first — the
@@ -722,22 +748,39 @@ class SyncManager(
                 mangaRepository.updateUserMetadata(row.id, mergedEdits)
             }
             val desiredCategoryIds = entry.categories.mapNotNull { categoryIdByName[it] }
-            val currentCategoryIds = categoryRepository.getCategoriesByMangaId(row.id).map { it.id }
+            val desiredCategoryIdSet = desiredCategoryIds.toSet()
             // Skip the assignment only when it changed during publication:
             // the snapshot's assignment for this book is what the merge was
             // authorized to replace. A differing current set is a concurrent
             // library edit and survives; the next pass publishes it.
             val snapshotCategoryIds = (
-                localLibrary.entries.firstOrNull { it.key() == SyncMangaKey(row.source, row.url) }
-                    ?: localLibrary.entries.filter { it.url == row.url }.singleOrNull()
+                localEntryByKey[SyncMangaKey(row.source, row.url)]
+                    ?: localEntriesByUrl[row.url].orEmpty().singleOrNull()
                 )
                 ?.categories
                 ?.mapNotNull { categoryIdByName[it] }
                 ?.toSet()
-            val categoriesEditedDuringWrite = snapshotRow != null && snapshotCategoryIds != null &&
-                currentCategoryIds.toSet() != snapshotCategoryIds
-            if (!categoriesEditedDuringWrite && currentCategoryIds.toSet() != desiredCategoryIds.toSet()) {
-                mangaRepository.setMangaCategories(row.id, desiredCategoryIds)
+            val prefetchedCategoryIds = if (snapshotRow != null) {
+                currentCategoryIdsByMangaId[row.id].orEmpty().toSet()
+            } else {
+                null
+            }
+            val needsCategoryWrite = when {
+                snapshotRow == null -> true
+                snapshotCategoryIds != null && prefetchedCategoryIds != snapshotCategoryIds -> false
+                else -> prefetchedCategoryIds != desiredCategoryIdSet
+            }
+            if (needsCategoryWrite) {
+                // Re-read right before writing so a concurrent UI category edit
+                // that landed after the batch pre-fetch is never overwritten.
+                val freshCategoryIds = categoryRepository.getCategoriesByMangaId(row.id)
+                    .map { it.id }
+                    .toSet()
+                val editedConcurrently = snapshotRow != null && snapshotCategoryIds != null &&
+                    freshCategoryIds != snapshotCategoryIds
+                if (!editedConcurrently && freshCategoryIds != desiredCategoryIdSet) {
+                    mangaRepository.setMangaCategories(row.id, desiredCategoryIds)
+                }
             }
 
             // Name the source for a device that doesn't have the extension,
@@ -747,11 +790,19 @@ class SyncManager(
                 sourceManager.get(entry.sourceId) != null
             }
             if (!installed && entry.sourceName.isNotBlank()) {
-                val stub = stubSourceRepository.getStubSource(entry.sourceId)
+                val stub = stubBySourceId.getOrPut(entry.sourceId) {
+                    stubSourceRepository.getStubSource(entry.sourceId)
+                }
                 if (stub?.name != entry.sourceName) {
+                    val lang = entry.sourceLang.ifBlank { stub?.lang ?: "" }
                     stubSourceRepository.upsertStubSource(
                         id = entry.sourceId,
-                        lang = entry.sourceLang.ifBlank { stub?.lang ?: "" },
+                        lang = lang,
+                        name = entry.sourceName,
+                    )
+                    stubBySourceId[entry.sourceId] = StubSource(
+                        id = entry.sourceId,
+                        lang = lang,
                         name = entry.sourceName,
                     )
                 }
