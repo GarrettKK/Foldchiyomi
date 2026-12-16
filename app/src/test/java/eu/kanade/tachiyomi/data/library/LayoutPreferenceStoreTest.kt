@@ -49,6 +49,15 @@ class LayoutPreferenceStoreTest {
         backup?.get("future").toString() shouldBe """{"keep":true}"""
     }
 
+    @Test
+    fun `saved posture wins over legacy columns and unset preferences use posture defaults`() = runTest {
+        val store = createStore(backgroundScope)
+        store.display(null, LibraryPosture.TabletPortrait, false).homeColumns shouldBe 3
+        store.display(null, LibraryPosture.InnerSquare, true).homeColumns shouldBe 3
+        store.setColumns(LibraryPosture.TabletPortrait, isLandscape = false, columns = 5, home = true)
+        store.display(store.exportLayout(), LibraryPosture.TabletPortrait, false).homeColumns shouldBe 5
+    }
+
     private fun createStore(scope: CoroutineScope): LayoutPreferenceStore = LayoutPreferenceStore(
         context = mockk<Context> { every { filesDir } returns files },
         scope = scope,
@@ -56,6 +65,8 @@ class LayoutPreferenceStoreTest {
             every { displayMode.get() } returns LibraryDisplayMode.CompactGrid
             every { landscapeColumns.get() } returns 5
             every { portraitColumns.get() } returns 3
+            every { homeLandscapeColumns.isSet() } returns false
+            every { homePortraitColumns.isSet() } returns true
             every { homeLandscapeColumns.get() } returns 4
             every { homePortraitColumns.get() } returns 3
         },
