@@ -16,6 +16,8 @@ data class GithubRelease(
     val releaseLink: String,
     @SerialName("assets")
     val assets: List<GitHubAsset>,
+    val draft: Boolean = true,
+    val prerelease: Boolean = true,
 )
 
 /**
@@ -26,4 +28,5 @@ data class GitHubAsset(
     val name: String,
     @SerialName("browser_download_url")
     val downloadLink: String,
+    val digest: String? = null,
 )

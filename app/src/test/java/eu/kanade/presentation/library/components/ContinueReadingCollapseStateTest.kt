@@ -192,6 +192,41 @@ class ContinueReadingCollapseStateTest {
     }
 
     @Test
+    fun `deck relative scroll accounts for an item above the deck`() {
+        // No item above the deck: values pass through unchanged.
+        deckRelativeScroll(0, 0, deckIndex = 0) shouldBe (0 to 0)
+        deckRelativeScroll(0, 120, deckIndex = 0) shouldBe (0 to 120)
+        deckRelativeScroll(2, 30, deckIndex = 0) shouldBe (2 to 30)
+
+        // Update card above the deck: while the card is the first visible
+        // item the deck itself has not scrolled, whatever the card's offset.
+        deckRelativeScroll(0, 0, deckIndex = 1) shouldBe (0 to 0)
+        deckRelativeScroll(0, 120, deckIndex = 1) shouldBe (0 to 0)
+
+        // Deck first visible: its own offset drives the fade.
+        deckRelativeScroll(1, 120, deckIndex = 1) shouldBe (0 to 120)
+
+        // Scrolled past the deck.
+        deckRelativeScroll(2, 30, deckIndex = 1) shouldBe (1 to 30)
+
+        // With the card present, the deck stays opaque until it scrolls and
+        // can expand again back at the top.
+        val (topIndex, topOffset) = deckRelativeScroll(0, 90, deckIndex = 1)
+        continueReadingDeckAlpha(topIndex, topOffset, fadeRangePx = 660) shouldBe 1f
+        val (deckIndex2, deckOffset) = deckRelativeScroll(1, 0, deckIndex = 1)
+        computeContinueReadingCollapsed(
+            firstVisibleItemIndex = deckIndex2,
+            firstVisibleItemScrollOffsetPx = deckOffset,
+            collapseThresholdPx = collapsePx,
+            expandThresholdPx = expandPx,
+            previouslyCollapsed = true,
+            manualOverride = null,
+            itemCount = 4,
+            selectionMode = false,
+        ) shouldBe false
+    }
+
+    @Test
     fun `manual collapse override clears only after scrolling away and back to top`() {
         shouldClearManualCollapseOnReturnToTop(
             firstVisibleItemIndex = 0,

@@ -50,7 +50,7 @@ fun NewUpdateScreen(
                 downloadProgress(),
             )
             NewUpdateScreenModel.Stage.Downloaded -> stringResource(MR.strings.action_install)
-            NewUpdateScreenModel.Stage.Failed -> stringResource(MR.strings.action_retry)
+            NewUpdateScreenModel.Stage.Failed -> "Open official release page"
         },
         onAcceptClick = onAcceptUpdate,
         canAccept = stage != NewUpdateScreenModel.Stage.Downloading,

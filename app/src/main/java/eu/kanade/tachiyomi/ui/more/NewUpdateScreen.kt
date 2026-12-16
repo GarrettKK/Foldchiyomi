@@ -19,6 +19,7 @@ class NewUpdateScreen(
     private val changelogInfo: String,
     private val releaseLink: String,
     private val downloadLink: String,
+    private val digest: String? = null,
 ) : Screen() {
 
     @Composable
@@ -43,7 +44,8 @@ class NewUpdateScreen(
             onOpenInBrowser = { context.openInBrowser(releaseLink) },
             onAcceptUpdate = {
                 when (state.stage) {
-                    NewUpdateScreenModel.Stage.Available, NewUpdateScreenModel.Stage.Failed -> viewModel.startDownload()
+                    NewUpdateScreenModel.Stage.Available -> viewModel.startDownload(digest)
+                    NewUpdateScreenModel.Stage.Failed -> context.openInBrowser(releaseLink)
                     NewUpdateScreenModel.Stage.Downloaded -> viewModel.installUpdate()
                     else -> Unit
                 }
