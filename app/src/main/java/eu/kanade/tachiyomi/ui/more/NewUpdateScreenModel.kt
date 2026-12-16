@@ -71,7 +71,9 @@ class NewUpdateScreenModel(
                     // in external cache forever. This instance's own file
                     // does not exist yet, so nothing in use is removed.
                     context.externalCacheDir?.listFiles()?.forEach { file ->
-                        if (file.name.startsWith("update") && file.name.endsWith(".apk")) {
+                        if ((file.name.startsWith("update") && file.name.endsWith(".apk")) ||
+                            (file.name.startsWith("inkcurl") && file.name.endsWith(".part.apk"))
+                        ) {
                             file.delete()
                         }
                     }
@@ -116,14 +118,16 @@ class NewUpdateScreenModel(
         }
 
         val response = network.client.newCachelessCallWithProgress(GET(downloadLink), progressListener).awaitSuccess()
-        val partial = File.createTempFile("inkcurl", ".part.apk", apkFile.parentFile)
-        try {
-            response.use { it.body.source().saveTo(partial) }
-            verifyApk(partial, expected)
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            check(partial.renameTo(apkFile))
-        } finally {
-            partial.delete()
+        response.use {
+            val partial = File.createTempFile("inkcurl", ".part.apk", apkFile.parentFile)
+            try {
+                it.body.source().saveTo(partial)
+                verifyApk(partial, expected)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                check(partial.renameTo(apkFile))
+            } finally {
+                partial.delete()
+            }
         }
     }
 

@@ -214,6 +214,9 @@ fun LibraryShelfView(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            // The update card heads the Shelf too, as it heads the Grid.
+            updateCard?.invoke()
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -244,7 +247,6 @@ fun LibraryShelfView(
                 showExtensionTrackPromo = showExtensionTrackPromo,
                 onClickExtensionTrack = onClickExtensionTrack,
                 onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
-                updateCard = updateCard,
             )
         }
         return
@@ -332,6 +334,9 @@ fun LibraryShelfView(
             // already uses this top-aligned form.
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            // The update card heads the Shelf too, as it heads the Grid.
+            updateCard?.invoke()
+
             // Dispose the deck's gesture scope and drag offset if a flick's targets change.
             val coverIds = remember(covers) { covers.map { it.id } }
             key(groups, coverIds) {
@@ -365,7 +370,6 @@ fun LibraryShelfView(
                 showExtensionTrackPromo = showExtensionTrackPromo,
                 onClickExtensionTrack = onClickExtensionTrack,
                 onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
-                updateCard = updateCard,
             )
         }
     }
@@ -384,11 +388,7 @@ private fun ShelfGlobalCards(
     showExtensionTrackPromo: Boolean,
     onClickExtensionTrack: () -> Unit,
     onDismissExtensionTrackPromo: () -> Unit,
-    updateCard: (@Composable () -> Unit)? = null,
 ) {
-    // The app update card heads the global cards, as it heads the Grid.
-    updateCard?.invoke()
-
     if (showExtensionTrackPromo) {
         ExtensionTrackPromoCard(
             onClick = onClickExtensionTrack,
