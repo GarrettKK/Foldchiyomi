@@ -1,5 +1,6 @@
 package eu.kanade.presentation.library.components
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -460,29 +461,53 @@ private fun ShelfCoverDeck(
                 Modifier
                     .pointerInput(items.size, coercedIndex) {
                         val velocityTracker = VelocityTracker()
+                        // The release decision reads these synchronous
+                        // accumulators, never the Animatable: the offset was
+                        // previously read back from dragOffsetX at release,
+                        // but that value is fed by fire-and-forget launched
+                        // snapTo calls and can lag the finger, and the
+                        // tracker's release-instant estimate alone
+                        // under-reads short flicks (it only ever sees
+                        // post-touch-slop samples, tail-weighted), so real
+                        // flicks evaluated as settles and sprang back.
+                        var totalDragX = 0f
+                        var dragStartMs = 0L
                         detectHorizontalDragGestures(
                             onDragStart = {
                                 velocityTracker.resetTracking()
+                                totalDragX = 0f
+                                dragStartMs = SystemClock.uptimeMillis()
                             },
                             onHorizontalDrag = { change, dragAmount ->
                                 change.consume()
                                 velocityTracker.addPointerInputChange(change)
+                                totalDragX += dragAmount
                                 scope.launch {
-                                    dragOffsetX.snapTo(dragOffsetX.value + dragAmount)
+                                    dragOffsetX.snapTo(totalDragX)
                                 }
                             },
                             onDragEnd = {
-                                val velocityX = velocityTracker.calculateVelocity().x
-                                val offset = dragOffsetX.value
                                 val count = currentItems.size
-                                val shouldFlick = count > 1 &&
-                                    (abs(offset) > thresholdPx || abs(velocityX) > 650f)
-                                if (shouldFlick) {
-                                    val goNext = if (abs(offset) > thresholdPx) {
-                                        offset < 0f
-                                    } else {
-                                        velocityX < 0f
-                                    }
+                                val trackerVelocityX = velocityTracker.calculateVelocity().x
+                                val elapsedSec = (SystemClock.uptimeMillis() - dragStartMs) / 1000f
+                                val averageVelocityX = if (elapsedSec > 0f) {
+                                    totalDragX / elapsedSec
+                                } else {
+                                    0f
+                                }
+                                val velocityX = if (abs(averageVelocityX) > abs(trackerVelocityX)) {
+                                    averageVelocityX
+                                } else {
+                                    trackerVelocityX
+                                }
+                                val delta = shelfFlickDelta(
+                                    offsetPx = totalDragX,
+                                    velocityXPx = velocityX,
+                                    itemCount = count,
+                                    thresholdPx = thresholdPx,
+                                )
+                                if (delta != 0) {
+                                    val goNext = delta > 0
                                     scope.launch {
                                         dragOffsetX.animateTo(
                                             targetValue = if (goNext) -flyOutPx else flyOutPx,
@@ -591,6 +616,26 @@ private fun ShelfCoverDeck(
             }
         }
     }
+}
+
+/**
+ * Release decision for a shelf deck flick: +1 advances to the next book,
+ * -1 goes back to the previous one, 0 settles back onto the current book.
+ * Distance past the bar decides by drag direction; below it, only a fast
+ * enough release velocity carries the flick, judged by its direction.
+ */
+internal fun shelfFlickDelta(
+    offsetPx: Float,
+    velocityXPx: Float,
+    itemCount: Int,
+    thresholdPx: Float,
+    velocityThresholdPx: Float = 650f,
+): Int {
+    if (itemCount <= 1) return 0
+    val byDistance = abs(offsetPx) > thresholdPx
+    if (!byDistance && abs(velocityXPx) <= velocityThresholdPx) return 0
+    val goNext = if (byDistance) offsetPx < 0f else velocityXPx < 0f
+    return if (goNext) 1 else -1
 }
 
 /** Shelf-by-posture decision: the rail needs a genuinely wide pane and enough books to fill it. */
