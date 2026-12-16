@@ -56,7 +56,7 @@ private val stableVersion = Regex("""(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][
 
 fun newerStableTag(installed: String, tag: String): Boolean {
     if (!tag.startsWith("v")) return false
-    val current = stableVersion.matchEntire(installed)?.groupValues ?: return false
+    val current = stableVersion.matchEntire(installed.removePrefix("v"))?.groupValues ?: return false
     val candidate = stableVersion.matchEntire(tag.drop(1))?.groupValues ?: return false
     val old = current.drop(1).map { it.toIntOrNull() ?: return false }
     val next = candidate.drop(1).map { it.toIntOrNull() ?: return false }
