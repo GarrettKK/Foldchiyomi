@@ -64,6 +64,17 @@ class NewUpdateScreenModel(
             state.update { it.copy(downloadProgress = 0, stage = Stage.Downloading) }
             try {
                 withContext(Dispatchers.IO) {
+                    // Each screen instance downloads to a unique file, so
+                    // drop APKs left behind by earlier update screens (and
+                    // the old fixed-name file) before fetching a new one;
+                    // otherwise every abandoned download keeps a full APK
+                    // in external cache forever. This instance's own file
+                    // does not exist yet, so nothing in use is removed.
+                    context.externalCacheDir?.listFiles()?.forEach { file ->
+                        if (file.name.startsWith("update") && file.name.endsWith(".apk")) {
+                            file.delete()
+                        }
+                    }
                     val checksum = digest ?: run {
                         val latest = context.appGraph.updateChecker.checkForUpdate(forceCheck = true)
                         check(latest is GetApplicationRelease.Result.NewUpdate)

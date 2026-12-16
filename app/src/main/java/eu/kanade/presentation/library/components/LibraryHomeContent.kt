@@ -250,11 +250,19 @@ fun LibraryHomeContent(
     // expanding strip. Read in the deck item's graphicsLayer (draw phase), so
     // scrolling does not recompose the deck.
     val deckFadeRangePx = with(density) { CONTINUE_DECK_FADE_RANGE_DP.dp.roundToPx() }
-    val deckAlphaState = remember(gridState, deckFadeRangePx) {
+    // The update card, when shown, sits above the deck and shifts its grid
+    // index by one; the deck's fade/collapse math is deck-relative.
+    val deckIndex = if (updateCard != null) 1 else 0
+    val deckAlphaState = remember(gridState, deckFadeRangePx, deckIndex) {
         derivedStateOf {
-            continueReadingDeckAlpha(
+            val (deckFirstIndex, deckFirstOffsetPx) = deckRelativeScroll(
                 firstVisibleItemIndex = gridState.firstVisibleItemIndex,
                 firstVisibleItemScrollOffsetPx = gridState.firstVisibleItemScrollOffset,
+                deckIndex = deckIndex,
+            )
+            continueReadingDeckAlpha(
+                firstVisibleItemIndex = deckFirstIndex,
+                firstVisibleItemScrollOffsetPx = deckFirstOffsetPx,
                 fadeRangePx = deckFadeRangePx,
             )
         }
@@ -265,11 +273,17 @@ fun LibraryHomeContent(
         expandThresholdPx,
         continueReading.size,
         selectionActive,
+        deckIndex,
     ) {
         derivedStateOf {
-            computeContinueReadingCollapsed(
+            val (deckFirstIndex, deckFirstOffsetPx) = deckRelativeScroll(
                 firstVisibleItemIndex = gridState.firstVisibleItemIndex,
                 firstVisibleItemScrollOffsetPx = gridState.firstVisibleItemScrollOffset,
+                deckIndex = deckIndex,
+            )
+            computeContinueReadingCollapsed(
+                firstVisibleItemIndex = deckFirstIndex,
+                firstVisibleItemScrollOffsetPx = deckFirstOffsetPx,
                 collapseThresholdPx = collapseThresholdPx,
                 expandThresholdPx = expandThresholdPx,
                 previouslyCollapsed = lastAutoCollapsed,
@@ -291,17 +305,23 @@ fun LibraryHomeContent(
         gridState.firstVisibleItemIndex,
         gridState.firstVisibleItemScrollOffset,
         expandThresholdPx,
+        deckIndex,
     ) {
+        val (deckFirstIndex, deckFirstOffsetPx) = deckRelativeScroll(
+            firstVisibleItemIndex = gridState.firstVisibleItemIndex,
+            firstVisibleItemScrollOffsetPx = gridState.firstVisibleItemScrollOffset,
+            deckIndex = deckIndex,
+        )
         when (manualCollapseOverride) {
             true -> {
-                if (gridState.firstVisibleItemIndex > 0 ||
-                    gridState.firstVisibleItemScrollOffset >= collapseThresholdPx
+                if (deckFirstIndex > 0 ||
+                    deckFirstOffsetPx >= collapseThresholdPx
                 ) {
                     wasScrolledAwayDuringManualCollapse = true
                 } else if (
                     shouldClearManualCollapseOnReturnToTop(
-                        firstVisibleItemIndex = gridState.firstVisibleItemIndex,
-                        firstVisibleItemScrollOffsetPx = gridState.firstVisibleItemScrollOffset,
+                        firstVisibleItemIndex = deckFirstIndex,
+                        firstVisibleItemScrollOffsetPx = deckFirstOffsetPx,
                         expandThresholdPx = expandThresholdPx,
                         wasScrolledAway = wasScrolledAwayDuringManualCollapse,
                     )
@@ -312,8 +332,8 @@ fun LibraryHomeContent(
                 }
             }
             false -> {
-                if (gridState.firstVisibleItemIndex == 0 &&
-                    gridState.firstVisibleItemScrollOffset < expandThresholdPx
+                if (deckFirstIndex == 0 &&
+                    deckFirstOffsetPx < expandThresholdPx
                 ) {
                     manualCollapseOverride = null
                     lastAutoCollapsed = false

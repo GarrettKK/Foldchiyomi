@@ -24,6 +24,28 @@ fun continueReadingDeckAlpha(
     return 1f - progress
 }
 
+/**
+ * Re-expresses the grid's first-visible item as a position relative to the
+ * Continue Reading deck. Items above the deck (e.g. the app update card)
+ * shift the deck's grid index, but until the deck itself is the first
+ * visible item it has not scrolled at all, so its relative offset is 0.
+ * Feeding deck-relative values to the alpha/collapse calculations keeps
+ * them correct whether or not such an item is present.
+ */
+fun deckRelativeScroll(
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffsetPx: Int,
+    deckIndex: Int,
+): Pair<Int, Int> {
+    val relativeIndex = (firstVisibleItemIndex - deckIndex).coerceAtLeast(0)
+    val relativeOffsetPx = if (firstVisibleItemIndex < deckIndex) {
+        0
+    } else {
+        firstVisibleItemScrollOffsetPx
+    }
+    return relativeIndex to relativeOffsetPx
+}
+
 const val MINI_STRIP_CARD_PREFERRED_WIDTH_DP = 216f
 const val MINI_STRIP_CARD_MIN_WIDTH_DP = 150f
 const val MINI_STRIP_PEEK_DP = 64f
