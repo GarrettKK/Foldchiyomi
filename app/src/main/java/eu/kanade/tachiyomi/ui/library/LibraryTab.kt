@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.tachiyomi.data.updater.LibraryUpdateCard
+import eu.kanade.tachiyomi.data.updater.LibraryUpdatePrompt
+import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.animation.graphics.res.animatedVectorResource
@@ -254,7 +257,25 @@ data object LibraryTab : Tab {
                     )
                 }
                 showingHome -> {
+                    val update by LibraryUpdatePrompt.release.collectAsStateWithLifecycle()
+                    val candidate = update?.takeIf { !familyModeEnabled && state.selection.isEmpty() }
                     LibraryHomeContent(
+                        updateCard = candidate?.let { release ->
+                            @Composable {
+                                LibraryUpdateCard(release.version) {
+                                    navigator.push(
+                                        NewUpdateScreen(
+                                            release.version,
+                                            release.info,
+                                            release.releaseLink,
+                                            release.downloadLink,
+                                            release.digest,
+                                        ),
+                                    )
+                                    LibraryUpdatePrompt.dismiss()
+                                }
+                            }
+                        },
                         continueReading = state.continueReading,
                         continueReadingPages = state.continueReadingPages,
                         continueReadingProgress = state.continueReadingProgress,

@@ -30,28 +30,10 @@ class GetApplicationRelease(
         versionName: String,
         versionTag: String,
     ): Boolean {
-        // Removes prefixes like "r" or "v"
-        val newVersion = versionTag.replace("[^\\d.]".toRegex(), "")
-        return if (isNightly) {
-            // Nightly builds: based on releases in "mihonapp/mihon-preview" repo
-            // tagged as something like "r1234"
-            newVersion.toInt() > commitCount
-        } else {
-            // Release builds: based on releases in "mihonapp/mihon" repo
-            // tagged as something like "v0.1.2"
-            val oldVersion = versionName.replace("[^\\d.]".toRegex(), "")
-
-            val newSemVer = newVersion.split(".").map { it.toInt() }
-            val oldSemVer = oldVersion.split(".").map { it.toInt() }
-
-            oldSemVer.mapIndexed { index, i ->
-                if (newSemVer[index] > i) {
-                    return true
-                }
-            }
-
-            false
+        if (isNightly) {
+            return versionTag.removePrefix("r").toIntOrNull()?.let { it > commitCount } ?: false
         }
+        return newerStableTag(versionName, versionTag)
     }
 
     data class Arguments(
@@ -68,4 +50,16 @@ class GetApplicationRelease(
         data object NoNewUpdate : Result
         data object OsTooOld : Result
     }
+}
+
+private val stableVersion = Regex("""(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)""")
+
+fun newerStableTag(installed: String, tag: String): Boolean {
+    if (!tag.startsWith("v")) return false
+    val current = stableVersion.matchEntire(installed)?.groupValues ?: return false
+    val candidate = stableVersion.matchEntire(tag.drop(1))?.groupValues ?: return false
+    val old = current.drop(1).map { it.toIntOrNull() ?: return false }
+    val next = candidate.drop(1).map { it.toIntOrNull() ?: return false }
+    val changed = old.indices.firstOrNull { old[it] != next[it] } ?: return false
+    return next[changed] > old[changed]
 }

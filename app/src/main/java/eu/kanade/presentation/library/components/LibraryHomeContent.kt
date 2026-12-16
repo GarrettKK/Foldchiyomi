@@ -217,6 +217,7 @@ fun LibraryHomeContent(
     onInlineDetailChapterClick: (Chapter) -> Unit = {},
     onInlineDetailClose: () -> Unit = {},
     readingStats: ReadingStats? = null,
+    updateCard: (@Composable () -> Unit)? = null,
     showExtensionTrackPromo: Boolean = false,
     onClickExtensionTrack: () -> Unit = {},
     onDismissExtensionTrackPromo: () -> Unit = {},
@@ -557,6 +558,11 @@ fun LibraryHomeContent(
                         horizontalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridHorizontalSpacer),
                         verticalItemSpacing = CommonMangaItemDefaults.GridVerticalSpacer,
                     ) {
+                        if (updateCard != null) {
+                            item(key = "home_app_update", span = StaggeredGridItemSpan.FullLine) {
+                                updateCard()
+                            }
+                        }
                         if (continueReading.isNotEmpty() && manualCollapseOverride != true) {
                             item(key = "home_continue_reading", span = StaggeredGridItemSpan.FullLine) {
                                 // animateItem: a manual "Mini boxes" collapse

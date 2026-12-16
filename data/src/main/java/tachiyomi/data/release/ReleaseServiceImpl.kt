@@ -34,7 +34,15 @@ class ReleaseServiceImpl(
             }
         }
 
-        val downloadLink = getDownloadLink(release = release) ?: return null
+        if (release.draft || release.prerelease) return null
+        val root = "https://github.com/${arguments.repository}/releases"
+        if (release.releaseLink != "$root/tag/${release.version}") return null
+        val asset = (Build.SUPPORTED_ABIS.toList() + "universal").firstNotNullOfOrNull { abi ->
+            val name = "InkCurl-${release.version}-$abi.apk"
+            release.assets.singleOrNull {
+                it.name == name && it.downloadLink == "$root/download/${release.version}/$name"
+            }
+        } ?: return null
 
         return Release(
             version = release.version,
@@ -42,23 +50,12 @@ class ReleaseServiceImpl(
                 "[${mention.value}](https://github.com/${mention.value.substring(1)})"
             },
             releaseLink = release.releaseLink,
-            downloadLink = downloadLink,
+            downloadLink = asset.downloadLink,
+            digest = asset.digest,
         )
     }
 
-    private fun getDownloadLink(release: GithubRelease): String? {
-        val map = release.assets.associate { asset ->
-            BUILD_TYPES.find { "-$it" in asset.name } to asset.downloadLink
-        }
-
-        // Foldchiyomi ships its foss build split per ABI as well, so it updates the same way.
-        return map[Build.SUPPORTED_ABIS[0]] ?: map[FOSS] ?: map[null]
-    }
-
     companion object {
-        private const val FOSS = "foss"
-        private val BUILD_TYPES = listOf(FOSS, "arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-
         /**
          * Regular expression that matches a mention to a valid GitHub username, like it's
          * done in GitHub Flavored Markdown. It follows these constraints:
