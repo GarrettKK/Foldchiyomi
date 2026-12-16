@@ -198,6 +198,7 @@ fun LibraryShelfView(
     showExtensionTrackPromo: Boolean = false,
     onClickExtensionTrack: () -> Unit = {},
     onDismissExtensionTrackPromo: () -> Unit = {},
+    updateCard: (@Composable () -> Unit)? = null,
 ) {
     if (items.isEmpty()) {
         // The empty message replaces the deck and metadata, but the global
@@ -243,6 +244,7 @@ fun LibraryShelfView(
                 showExtensionTrackPromo = showExtensionTrackPromo,
                 onClickExtensionTrack = onClickExtensionTrack,
                 onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
+                updateCard = updateCard,
             )
         }
         return
@@ -363,6 +365,7 @@ fun LibraryShelfView(
                 showExtensionTrackPromo = showExtensionTrackPromo,
                 onClickExtensionTrack = onClickExtensionTrack,
                 onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
+                updateCard = updateCard,
             )
         }
     }
@@ -381,7 +384,11 @@ private fun ShelfGlobalCards(
     showExtensionTrackPromo: Boolean,
     onClickExtensionTrack: () -> Unit,
     onDismissExtensionTrackPromo: () -> Unit,
+    updateCard: (@Composable () -> Unit)? = null,
 ) {
+    // The app update card heads the global cards, as it heads the Grid.
+    updateCard?.invoke()
+
     if (showExtensionTrackPromo) {
         ExtensionTrackPromoCard(
             onClick = onClickExtensionTrack,

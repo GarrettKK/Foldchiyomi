@@ -421,6 +421,7 @@ fun LibraryHomeContent(
                     showExtensionTrackPromo = showExtensionTrackPromo,
                     onClickExtensionTrack = onClickExtensionTrack,
                     onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
+                    updateCard = updateCard,
                         )
                     },
                     endContent = {
@@ -460,6 +461,7 @@ fun LibraryHomeContent(
                     showExtensionTrackPromo = showExtensionTrackPromo,
                     onClickExtensionTrack = onClickExtensionTrack,
                     onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
+                    updateCard = updateCard,
                 )
             }
         } else {
