@@ -186,6 +186,83 @@ class SyncManagerBatchQueryTest {
         published.data.chapters shouldHaveSize (bookCount / 2)
     }
 
+    @Test
+    fun `applyLibrary clears stale categories when a previously removed book is re-added uncategorized`() = runTest {
+        val sourceId = 999L
+        val folderUri = "content://sync/folder"
+        val nowMillis = Instant.parse("2026-06-10T12:00:00Z").toEpochMilli()
+        val reAddedAt = nowMillis - 1_000L
+
+        // Previously removed from the library (favoriteAt == null), but stale manga_category
+        // rows remain in SQLite because removal only clears favoriteAt.
+        val removedBook = Manga.create().copy(
+            id = 42L,
+            source = sourceId,
+            url = "/book/readded",
+            title = "Re-Added Book",
+            remoteTitle = "Re-Added Book",
+            favoriteAt = null,
+        )
+        val mangaRepo = CountingMangaRepository(listOf(removedBook)).apply {
+            mangaCategories[removedBook.id] = listOf(1L)
+        }
+        val chapterRepo = CountingChapterRepository(emptyList())
+        val historyRepo = CountingHistoryRepository(emptyList(), emptyList())
+        val categoryRepo = CountingCategoryRepository(
+            categories = listOf(Category(id = 1L, name = "Action", order = 0L, flags = 0L)),
+            mangaCategories = mangaRepo.mangaCategories,
+        )
+        val stubRepo = CountingStubSourceRepository()
+
+        val remoteEntry = SyncLibraryEntry(
+            sourceId = sourceId,
+            sourceName = "Remote Extension",
+            sourceLang = "en",
+            url = removedBook.url,
+            title = removedBook.title,
+            favoriteAt = reAddedAt,
+            categories = emptyList(),
+        )
+        val store = InMemorySyncFileStore(
+            content = SyncFileCodec.encode(
+                SyncFileData(
+                    manga = listOf(remoteEntry),
+                    categories = listOf(
+                        SyncCategoryEntry(
+                            name = "Action",
+                            order = 0L,
+                            flags = 0L,
+                            updatedAt = Instant.ofEpochMilli(reAddedAt).toString(),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val manager = SyncManager(
+            chapterRepository = chapterRepo,
+            historyRepository = historyRepo,
+            mangaRepository = mangaRepo,
+            categoryRepository = categoryRepo,
+            sourceManager = FakeSourceManager(),
+            stubSourceRepository = stubRepo,
+            publishedStore = InMemoryPublishedStore(SyncPublishedState(folderUri = folderUri)),
+            fileStore = store,
+            preferences = mockSyncPreferences(folderUri),
+            appScope = CoroutineScope(SupervisorJob()),
+            layoutPreferences = mockLayoutPreferences(),
+        ).apply {
+            this.nowMillis = { nowMillis }
+        }
+
+        manager.syncNow() shouldBe SyncManager.Outcome.SUCCESS
+
+        categoryRepo.singleGetCalls shouldBe 1
+        mangaRepo.setMangaCategoriesCalls shouldBe listOf(removedBook.id to emptyList())
+        mangaRepo.mangaCategories[removedBook.id] shouldBe emptyList()
+        mangaRepo.getMangaById(removedBook.id).favoriteAt shouldBe reAddedAt
+    }
+
     private fun mockSyncPreferences(folderUri: String): SyncPreferences {
         val folderPref = mockk<Preference<String>> { every { get() } returns folderUri }
         val outcomePref = mockk<Preference<String>>(relaxed = true)
@@ -212,10 +289,10 @@ class SyncManagerBatchQueryTest {
         }
 
         override suspend fun writeIfUnchanged(
-            content: String,
-            previous: SyncFileStore.ReadResult,
+            text: String,
+            expected: SyncFileStore.ReadResult,
         ): SyncFileStore.WriteResult {
-            this.content = content
+            this.content = text
             return SyncFileStore.WriteResult.Written
         }
     }
@@ -223,6 +300,7 @@ class SyncManagerBatchQueryTest {
     private class CountingMangaRepository(initial: List<Manga>) : MangaRepository {
         private val byId = initial.associateBy { it.id }.toMutableMap()
         val mangaCategories = mutableMapOf<Long, List<Long>>()
+        val setMangaCategoriesCalls = mutableListOf<Pair<Long, List<Long>>>()
         var getLibraryMangaCalls = 0
         var singleUpdateCalls = 0
         var batchUpdateCalls = 0
@@ -262,6 +340,7 @@ class SyncManagerBatchQueryTest {
         ): Flow<List<Manga>> = emptyFlow()
         override suspend fun resetViewerFlags(): Boolean = false
         override suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>) {
+            setMangaCategoriesCalls += mangaId to categoryIds
             mangaCategories[mangaId] = categoryIds
         }
         override suspend fun update(update: MangaUpdate): Boolean {
@@ -279,8 +358,26 @@ class SyncManagerBatchQueryTest {
             byId[update.id] = current.copy(favoriteAt = update.favoriteAt)
         }
         override suspend fun updateRemote(update: MangaRemoteUpdate): Boolean = true
-        override suspend fun updateUserMetadata(mangaId: Long, edits: MangaUserEdits): Boolean = true
-        override suspend fun insertNetworkManga(manga: List<Manga>): List<Manga> = manga
+        override suspend fun updateUserMetadata(id: Long, edits: MangaUserEdits): Boolean = true
+        override suspend fun insertNetworkManga(manga: List<Manga>): List<Manga> = manga.map { incoming ->
+            val existing = byId.values.firstOrNull {
+                it.source == incoming.source && it.url == incoming.url
+            }
+            if (existing != null) {
+                val upserted = if (existing.favoriteAt == null) {
+                    incoming.copy(id = existing.id)
+                } else {
+                    existing
+                }
+                byId[existing.id] = upserted
+                upserted
+            } else {
+                val nextId = (byId.keys.maxOrNull() ?: 0L) + 1L
+                val inserted = incoming.copy(id = if (incoming.id > 0L) incoming.id else nextId)
+                byId[inserted.id] = inserted
+                inserted
+            }
+        }
         override suspend fun deleteNonLibraryManga(sourceIds: List<Long>, keepReadManga: Boolean) = Unit
         override suspend fun getExcludedScanlators(mangaId: Long): Set<String> = emptySet()
         override fun getExcludedScanlatorsAsFlow(mangaId: Long): Flow<Set<String>> = emptyFlow()

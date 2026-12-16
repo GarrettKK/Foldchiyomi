@@ -750,7 +750,7 @@ class SyncManager(
             val currentCategoryIds = if (snapshotRow != null) {
                 currentCategoryIdsByMangaId[row.id].orEmpty()
             } else {
-                emptyList()
+                categoryRepository.getCategoriesByMangaId(row.id).map { it.id }
             }
             // Skip the assignment only when it changed during publication:
             // the snapshot's assignment for this book is what the merge was

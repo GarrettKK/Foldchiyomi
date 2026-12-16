@@ -14,8 +14,19 @@ interface CategoryRepository {
 
     suspend fun getCategoriesByMangaId(mangaId: Long): List<Category>
 
+    /**
+     * Batch form of [getCategoriesByMangaId] returning category IDs keyed by manga ID.
+     * Uncategorized manga may be omitted from the returned map; callers should use `.orEmpty()`.
+     */
     suspend fun getCategoryIdsByMangaIds(mangaIds: List<Long>): Map<Long, List<Long>> =
-        mangaIds.distinct().associateWith { getCategoriesByMangaId(it).map { category -> category.id } }
+        mangaIds.distinct()
+            .mapNotNull { mangaId ->
+                getCategoriesByMangaId(mangaId)
+                    .map { category -> category.id }
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { mangaId to it }
+            }
+            .toMap()
 
     fun getCategoriesByMangaIdAsFlow(mangaId: Long): Flow<List<Category>>
 
