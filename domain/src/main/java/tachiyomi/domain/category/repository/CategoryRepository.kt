@@ -14,6 +14,9 @@ interface CategoryRepository {
 
     suspend fun getCategoriesByMangaId(mangaId: Long): List<Category>
 
+    suspend fun getCategoryIdsByMangaIds(mangaIds: List<Long>): Map<Long, List<Long>> =
+        mangaIds.distinct().associateWith { getCategoriesByMangaId(it).map { category -> category.id } }
+
     fun getCategoriesByMangaIdAsFlow(mangaId: Long): Flow<List<Category>>
 
     suspend fun insert(category: NewCategory)

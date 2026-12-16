@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.sync
 
 import java.time.Instant
+import kotlinx.serialization.json.JsonElement
 
 /**
  * The S1 merge engine. Pure functions over [SyncChapterEntry] lists — no
@@ -43,6 +44,7 @@ object SyncMerger {
             read = winner.read || loser.read,
             bookmark = bookmark.first,
             bookmarkUpdatedAt = bookmark.second,
+            unknownFields = mergeUnknownFields(winner.unknownFields, loser.unknownFields),
         )
     }
 
@@ -238,11 +240,18 @@ object SyncMerger {
         val tombstonesByIdentity = LinkedHashMap<String, SyncTombstone>()
         (remoteTombstones + minted).forEach { tombstone ->
             val existing = tombstonesByIdentity[tombstone.identity()]
-            if (existing == null ||
-                (tombstone.deletedAt.toInstantOrNull() ?: Instant.MIN) >
-                (existing.deletedAt.toInstantOrNull() ?: Instant.MIN)
-            ) {
-                tombstonesByIdentity[tombstone.identity()] = tombstone
+            tombstonesByIdentity[tombstone.identity()] = if (existing == null) {
+                tombstone
+            } else {
+                val tombstoneTime = tombstone.deletedAt.toInstantOrNull() ?: Instant.MIN
+                val existingTime = existing.deletedAt.toInstantOrNull() ?: Instant.MIN
+                val (winner, loser) = if (tombstoneTime > existingTime) {
+                    tombstone to existing
+                } else {
+                    existing to tombstone
+                }
+                val mergedUnknown = mergeUnknownFields(winner.unknownFields, loser.unknownFields)
+                if (mergedUnknown === winner.unknownFields) winner else winner.copy(unknownFields = mergedUnknown)
             }
         }
         val tombstones = tombstonesByIdentity.values.toList()
@@ -264,9 +273,22 @@ object SyncMerger {
                 val winner = when {
                     local == null -> remote
                     remote == null -> local
-                    (remote.updatedAt.toInstantOrNull() ?: Instant.MIN) >
-                        (local.updatedAt.toInstantOrNull() ?: Instant.MIN) -> remote
-                    else -> local
+                    else -> {
+                        val (primary, secondary) = if (
+                            (remote.updatedAt.toInstantOrNull() ?: Instant.MIN) >
+                            (local.updatedAt.toInstantOrNull() ?: Instant.MIN)
+                        ) {
+                            remote to local
+                        } else {
+                            local to remote
+                        }
+                        val mergedUnknown = mergeUnknownFields(primary.unknownFields, secondary.unknownFields)
+                        if (mergedUnknown === primary.unknownFields) {
+                            primary
+                        } else {
+                            primary.copy(unknownFields = mergedUnknown)
+                        }
+                    }
                 } ?: return@mapNotNull null
                 val tombstone = categoryTombstones[name]
                 if (tombstone != null &&
@@ -373,7 +395,22 @@ object SyncMerger {
             categories = categories.first,
             userEdits = local.userEdits.mergedWith(remote.userEdits),
             categoriesUpdatedAt = categories.second,
+            unknownFields = mergeUnknownFields(local.unknownFields, remote.unknownFields),
         )
+    }
+
+    /**
+     * Merges H1 forward-compatible unknown fields from two versions of the same
+     * record: union of both maps with [primary] winning on key collision. Zero
+     * allocation when either side has no unknown fields.
+     */
+    private fun mergeUnknownFields(
+        primary: Map<String, JsonElement>,
+        secondary: Map<String, JsonElement>,
+    ): Map<String, JsonElement> = when {
+        primary.isEmpty() -> secondary
+        secondary.isEmpty() -> primary
+        else -> secondary + primary
     }
 
     /**

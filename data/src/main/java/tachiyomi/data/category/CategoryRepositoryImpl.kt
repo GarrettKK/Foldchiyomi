@@ -44,6 +44,22 @@ class CategoryRepositoryImpl(
             .awaitAsList()
     }
 
+    override suspend fun getCategoryIdsByMangaIds(mangaIds: List<Long>): Map<Long, List<Long>> {
+        if (mangaIds.isEmpty()) return emptyMap()
+        val result = HashMap<Long, MutableList<Long>>()
+        mangaIds.distinct()
+            .chunked(SQLITE_BIND_CHUNK_SIZE)
+            .forEach { chunk ->
+                database.manga_categoryQueries
+                    .getCategoryIdsByMangaIds(chunk)
+                    .awaitAsList()
+                    .forEach { row ->
+                        result.getOrPut(row.manga_id) { mutableListOf() } += row.category_id
+                    }
+            }
+        return result
+    }
+
     override fun getCategoriesByMangaIdAsFlow(mangaId: Long): Flow<List<Category>> {
         return database.categoryQueries
             .getCategoriesByMangaId(mangaId, ::mapCategory)
@@ -101,5 +117,9 @@ class CategoryRepositoryImpl(
             order = order,
             flags = flags,
         )
+    }
+
+    private companion object {
+        const val SQLITE_BIND_CHUNK_SIZE = 500
     }
 }

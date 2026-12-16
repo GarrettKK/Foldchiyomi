@@ -114,6 +114,17 @@ class ChapterRepositoryImpl(
             .awaitAsList()
     }
 
+    override suspend fun getChaptersByMangaIds(mangaIds: List<Long>): List<Chapter> {
+        if (mangaIds.isEmpty()) return emptyList()
+        return mangaIds.distinct()
+            .chunked(SQLITE_BIND_CHUNK_SIZE)
+            .flatMap { chunk ->
+                database.chapterQueries
+                    .getChaptersByMangaIds(chunk, ::mapChapter)
+                    .awaitAsList()
+            }
+    }
+
     override suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary {
         return database.chapterQueries
             .getChapterSummaryByMangaId(mangaId) { total, latestChapterNumber ->

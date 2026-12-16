@@ -54,6 +54,17 @@ class HistoryRepositoryImpl(
             .awaitAsList()
     }
 
+    override suspend fun getHistoryByMangaIds(mangaIds: List<Long>): List<History> {
+        if (mangaIds.isEmpty()) return emptyList()
+        return mangaIds.distinct()
+            .chunked(SQLITE_BIND_CHUNK_SIZE)
+            .flatMap { chunk ->
+                database.historyQueries
+                    .getHistoryByMangaIds(chunk, HistoryMapper::mapHistory)
+                    .awaitAsList()
+            }
+    }
+
     override fun observeHistoryByMangaId(mangaId: Long): Flow<List<History>> =
         database.historyQueries.getHistoryByMangaId(mangaId, HistoryMapper::mapHistory).subscribeToList()
 
@@ -97,5 +108,9 @@ class HistoryRepositoryImpl(
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }
+    }
+
+    private companion object {
+        const val SQLITE_BIND_CHUNK_SIZE = 500
     }
 }
