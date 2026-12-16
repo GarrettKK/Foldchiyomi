@@ -51,6 +51,7 @@ class LayoutPreferenceStoreTest {
 
     @Test
     fun `saved posture wins over legacy columns and unset preferences use posture defaults`() = runTest {
+        File(files, "layout_prefs_v1.json").writeText("""{"version":1,"categories":{},"profiles":{}}""")
         val store = createStore(backgroundScope)
         store.display(null, LibraryPosture.TabletPortrait, false).homeColumns shouldBe 3
         store.display(null, LibraryPosture.InnerSquare, true).homeColumns shouldBe 3
