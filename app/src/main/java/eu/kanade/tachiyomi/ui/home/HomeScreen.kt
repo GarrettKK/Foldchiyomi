@@ -270,7 +270,9 @@ object HomeScreen : Screen() {
                                             )
                                         },
                                         colors = NavigationRailItemDefaults.colors(
-                                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
                                         ),
                                     )
                                 }
@@ -616,7 +618,7 @@ object HomeScreen : Screen() {
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(24.dp))
-                .background(MaterialTheme.colorScheme.onSurface)
+            .background(MaterialTheme.colorScheme.primaryContainer)
                 .clickable(
                     role = Role.Button,
                     onClick = onExpand,
@@ -641,14 +643,14 @@ object HomeScreen : Screen() {
                 Icon(
                     painter = tab.options.icon!!,
                     contentDescription = label,
-                    tint = MaterialTheme.colorScheme.surface,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(20.dp),
                 )
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -669,12 +671,12 @@ object HomeScreen : Screen() {
         val badge = tabBadge(tab)
 
         val containerColor = if (selected) {
-            MaterialTheme.colorScheme.onSurface
+        MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surface.copy(alpha = 0f)
         }
         val contentColor = if (selected) {
-            MaterialTheme.colorScheme.surface
+        MaterialTheme.colorScheme.onPrimaryContainer
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         }

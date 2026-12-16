@@ -5,6 +5,10 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,10 +35,6 @@ import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
-import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import kotlin.random.Random
 
 enum class LibraryPosture {
     CoverNarrow,
@@ -43,6 +43,13 @@ enum class LibraryPosture {
     TabletLandscape,
     StandardPhone,
 }
+
+internal val LibraryPosture.defaultHomeColumns: Int
+    get() = when (this) {
+        LibraryPosture.StandardPhone, LibraryPosture.CoverNarrow -> 2
+        LibraryPosture.InnerSquare -> 3
+        LibraryPosture.TabletPortrait, LibraryPosture.TabletLandscape -> 4
+    }
 
 data class LibraryDisplayProfile(
     val mode: LibraryDisplayMode,
@@ -116,12 +123,13 @@ class LayoutPreferenceStore(
 
     fun display(snapshot: JsonObject?, posture: LibraryPosture, isLandscape: Boolean): LibraryDisplayProfile {
         val entry = snapshot?.obj(PROFILES)?.obj(posture.name)
+        val legacyHome = if (isLandscape) preferences.homeLandscapeColumns else preferences.homePortraitColumns
         return LibraryDisplayProfile(
             mode = entry?.string(MODE)?.let(LibraryDisplayMode::deserialize) ?: preferences.displayMode.get(),
             columns = entry?.int(COLUMNS)?.takeIf { it in 0..10 }
                 ?: (if (isLandscape) preferences.landscapeColumns else preferences.portraitColumns).get(),
             homeColumns = entry?.int(HOME_COLUMNS)?.takeIf { it in 0..10 }
-                ?: (if (isLandscape) preferences.homeLandscapeColumns else preferences.homePortraitColumns).get(),
+                ?: if (legacyHome.isSet()) legacyHome.get() else posture.defaultHomeColumns,
         )
     }
 

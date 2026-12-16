@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +50,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -112,6 +114,7 @@ import coil3.compose.AsyncImage
 import eu.kanade.presentation.manga.components.BookPresentationFormat
 import eu.kanade.presentation.manga.components.COVER_PLACEHOLDER_ASPECT
 import eu.kanade.presentation.manga.components.PhysicalBookCover
+import eu.kanade.presentation.theme.InkSection
 import eu.kanade.presentation.theme.glassChrome
 import eu.kanade.presentation.theme.inkSelectedChipColors
 import eu.kanade.presentation.theme.paperBackground
@@ -156,7 +159,7 @@ enum class HomeChip {
 
 // Fallback top reservation used only until the header pill reports its real
 // measured height (see onSizeChanged on the header below) — the pill is a dynamic
-// Column whose chip FlowRow can wrap taller on narrow/folded widths.
+// Column whose height also follows font scale.
 private val GlassHeaderHeightFallback = 128.dp
 
 private val SectionHeaderStyle
@@ -226,7 +229,7 @@ fun LibraryHomeContent(
 
     // Measured FULL height of the floating header pill (content + inner
     // padding), fed back as part of the grid's top content padding. The pill's
-    // height is dynamic (title row + wrapping chip FlowRow), so a fixed
+    // height is dynamic (title row + scrolling filters), so a fixed
     // reservation overlaps content on narrow widths.
     val density = LocalDensity.current
     var headerHeight by remember { mutableStateOf(GlassHeaderHeightFallback) }
@@ -236,7 +239,8 @@ fun LibraryHomeContent(
     val expandThresholdPx = with(density) { CONTINUE_EXPAND_HYSTERESIS_DP.dp.roundToPx() }
 
     var lastAutoCollapsed by rememberSaveable { mutableStateOf(false) }
-    var manualCollapseOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // Start with the compact strip. Expand restores the scroll-linked deck.
+    var manualCollapseOverride by rememberSaveable { mutableStateOf<Boolean?>(true) }
     var wasScrolledAwayDuringManualCollapse by rememberSaveable { mutableStateOf(false) }
 
     val selectionActive = selection.isNotEmpty()
@@ -622,37 +626,9 @@ fun LibraryHomeContent(
                             }
                         }
 
-                // The promo is dismissible; the way into Extension Track is
-                // not. Once the promo is dismissed a slim permanent entry
-                // row takes its place. Below Continue Reading, so the
-                // collapse calculation stays keyed to the deck's position.
-                item(key = "home_extension_track_entry", span = StaggeredGridItemSpan.FullLine) {
-                    if (showExtensionTrackPromo) {
-                        ExtensionTrackPromoCard(
-                            onClick = onClickExtensionTrack,
-                            onDismiss = onDismissExtensionTrackPromo,
-                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                        )
-                    } else {
-                        ExtensionTrackEntryRow(
-                            onClick = onClickExtensionTrack,
-                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                        )
-                    }
-                }
-
-                if (readingStats != null) {
-                    item(key = "home_reading_gently", span = StaggeredGridItemSpan.FullLine) {
-                        ReadingGentlyCard(
-                            stats = readingStats,
-                            modifier = Modifier.padding(top = 16.dp),
-                        )
-                    }
-                }
-
                 if (items.isNotEmpty()) {
                     item(key = "home_grid_header", span = StaggeredGridItemSpan.FullLine) {
-                        Text(
+                        InkSection(
                             text = when (chip) {
                                 HomeChip.All -> stringResource(MR.strings.home_section_manga_comics)
                                 HomeChip.Manga -> stringResource(MR.strings.label_manga)
@@ -661,8 +637,6 @@ fun LibraryHomeContent(
                                 HomeChip.Hot -> stringResource(MR.strings.label_chip_hot)
                                 HomeChip.UpdateSoon -> stringResource(MR.strings.label_chip_update_soon)
                             },
-                            style = SectionHeaderStyle,
-                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                         )
                     }
                 }
@@ -725,11 +699,7 @@ fun LibraryHomeContent(
                 // exists — no header over an empty state on a library with none.
                 if (chip != HomeChip.Magazines && magazineItems.isNotEmpty()) {
                     item(key = "home_magazines_header", span = StaggeredGridItemSpan.FullLine) {
-                        Text(
-                            text = stringResource(MR.strings.label_your_magazines),
-                            style = SectionHeaderStyle,
-                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 24.dp, bottom = 8.dp),
-                        )
+                        InkSection(text = stringResource(MR.strings.label_your_magazines))
                     }
                 }
 
@@ -761,6 +731,30 @@ fun LibraryHomeContent(
                                     optionsItem = item
                                 }
                             },
+                        )
+                    }
+                }
+
+                if (readingStats != null) {
+                    item(key = "home_reading_gently", span = StaggeredGridItemSpan.FullLine) {
+                        ReadingGentlyCard(
+                            stats = readingStats,
+                            modifier = Modifier.padding(top = 16.dp),
+                        )
+                    }
+                }
+
+                item(key = "home_extension_track_entry", span = StaggeredGridItemSpan.FullLine) {
+                    if (showExtensionTrackPromo) {
+                        ExtensionTrackPromoCard(
+                            onClick = onClickExtensionTrack,
+                            onDismiss = onDismissExtensionTrackPromo,
+                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                        )
+                    } else {
+                        ExtensionTrackEntryRow(
+                            onClick = onClickExtensionTrack,
+                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                         )
                     }
                 }
@@ -943,58 +937,61 @@ private fun LibraryHomeHeaderContent(
             )
         }
     }
-    FlowRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        itemVerticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
-        HomeChipButton(
-            label = stringResource(MR.strings.all),
-            count = chipCounts[HomeChip.All],
-            selected = chip == HomeChip.All,
-            onClick = { onChipChange(HomeChip.All) },
-        )
-        HomeChipButton(
-            label = stringResource(MR.strings.label_manga),
-            count = chipCounts[HomeChip.Manga],
-            selected = chip == HomeChip.Manga,
-            onClick = { onChipChange(HomeChip.Manga) },
-        )
-        HomeChipButton(
-            label = stringResource(MR.strings.label_comics),
-            count = chipCounts[HomeChip.Comics],
-            selected = chip == HomeChip.Comics,
-            onClick = { onChipChange(HomeChip.Comics) },
-        )
-        val magazineCount = chipCounts[HomeChip.Magazines] ?: 0
-        if (magazineCount > 0) {
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
             HomeChipButton(
-                label = stringResource(MR.strings.label_magazines),
-                count = magazineCount,
-                selected = chip == HomeChip.Magazines,
-                onClick = { onChipChange(HomeChip.Magazines) },
+                label = stringResource(MR.strings.all),
+                count = chipCounts[HomeChip.All],
+                selected = chip == HomeChip.All,
+                onClick = { onChipChange(HomeChip.All) },
             )
-        }
-        val hotCount = chipCounts[HomeChip.Hot] ?: 0
-        if (hotCount > 0) {
             HomeChipButton(
-                label = stringResource(MR.strings.label_chip_hot),
-                count = hotCount,
-                selected = chip == HomeChip.Hot,
-                onClick = { onChipChange(HomeChip.Hot) },
+                label = stringResource(MR.strings.label_manga),
+                count = chipCounts[HomeChip.Manga],
+                selected = chip == HomeChip.Manga,
+                onClick = { onChipChange(HomeChip.Manga) },
             )
-        }
-        val updateSoonCount = chipCounts[HomeChip.UpdateSoon] ?: 0
-        if (updateSoonCount > 0) {
             HomeChipButton(
-                label = stringResource(MR.strings.label_chip_update_soon),
-                count = updateSoonCount,
-                selected = chip == HomeChip.UpdateSoon,
-                onClick = { onChipChange(HomeChip.UpdateSoon) },
+                label = stringResource(MR.strings.label_comics),
+                count = chipCounts[HomeChip.Comics],
+                selected = chip == HomeChip.Comics,
+                onClick = { onChipChange(HomeChip.Comics) },
             )
+            val magazineCount = chipCounts[HomeChip.Magazines] ?: 0
+            if (magazineCount > 0) {
+                HomeChipButton(
+                    label = stringResource(MR.strings.label_magazines),
+                    count = magazineCount,
+                    selected = chip == HomeChip.Magazines,
+                    onClick = { onChipChange(HomeChip.Magazines) },
+                )
+            }
+            val hotCount = chipCounts[HomeChip.Hot] ?: 0
+            if (hotCount > 0) {
+                HomeChipButton(
+                    label = stringResource(MR.strings.label_chip_hot),
+                    count = hotCount,
+                    selected = chip == HomeChip.Hot,
+                    onClick = { onChipChange(HomeChip.Hot) },
+                )
+            }
+            val updateSoonCount = chipCounts[HomeChip.UpdateSoon] ?: 0
+            if (updateSoonCount > 0) {
+                HomeChipButton(
+                    label = stringResource(MR.strings.label_chip_update_soon),
+                    count = updateSoonCount,
+                    selected = chip == HomeChip.UpdateSoon,
+                    onClick = { onChipChange(HomeChip.UpdateSoon) },
+                )
+            }
         }
         LibraryViewModeToggle(
             mode = viewMode,
@@ -1723,7 +1720,11 @@ private fun ContinueReadingMiniBoxStrip(
         // miniStripCardWidthDp); a fixed card width sliced the second card at
         // whatever remainder the pill and paddings happened to leave.
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
-            val cardWidth = miniStripCardWidthDp(maxWidth.value).dp
+        val cardWidth = if (entries.size == 1) {
+            (maxWidth - 24.dp).coerceAtLeast(1.dp)
+        } else {
+            miniStripCardWidthDp(maxWidth.value).dp
+        }
             LazyRow(
                 state = listState,
                 modifier = Modifier.fillMaxWidth(),

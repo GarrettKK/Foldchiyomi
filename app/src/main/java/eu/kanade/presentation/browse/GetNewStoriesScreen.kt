@@ -2,24 +2,26 @@ package eu.kanade.presentation.browse
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,8 +39,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,13 +52,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.manga.components.BookPresentationFormat
 import eu.kanade.presentation.manga.components.COVER_PLACEHOLDER_ASPECT
-import eu.kanade.presentation.manga.components.PhysicalBookCover
 import eu.kanade.presentation.manga.components.MangaCoverNatural
+import eu.kanade.presentation.manga.components.PhysicalBookCover
+import eu.kanade.presentation.theme.InkSection
 import eu.kanade.presentation.theme.LocalFloatingNavHeight
-import eu.kanade.presentation.theme.glassChrome
+import eu.kanade.presentation.theme.inkSearchField
 import eu.kanade.presentation.theme.inkSelectedChipColors
 import eu.kanade.presentation.theme.paperBackground
 import eu.kanade.presentation.util.formatChapterNumber
@@ -126,10 +128,7 @@ fun GetNewStoriesScreen(
             OutlinedTextField(
                 value = state.searchQuery ?: "",
                 onValueChange = onChangeSearchQuery,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .glassChrome(RoundedCornerShape(28.dp)),
+                modifier = Modifier.inkSearchField(),
                 placeholder = { Text(text = stringResource(MR.strings.action_global_search_hint)) },
                 leadingIcon = {
                     Icon(
@@ -162,7 +161,8 @@ fun GetNewStoriesScreen(
             )
 
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChip(
@@ -324,11 +324,7 @@ private fun DiscoveryContent(
                     )
                 }
                 item(key = "storefront_genre_heading") {
-                    Text(
-                        text = stringResource(MR.strings.storefront_highlights),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
-                    )
+                    InkSection(text = stringResource(MR.strings.storefront_highlights))
                 }
             }
             items(rails, key = { "storefront_genre_${it.first.name}" }) { (tag, titles) ->
@@ -345,14 +341,7 @@ private fun DiscoveryContent(
                 )
             }
             item(key = "jump_back_in_header") {
-                Text(
-                    text = stringResource(MR.strings.label_jump_back_in),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-                )
+                InkSection(text = stringResource(MR.strings.label_jump_back_in))
             }
             item(key = "jump_back_in_grid") {
                 BoxWithConstraints(
@@ -397,11 +386,7 @@ private fun StorefrontGenre.labelRes() = when (this) {
 
 @Composable
 private fun StorefrontRail(title: String, titles: List<Manga>, onOpen: (Manga) -> Unit) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 6.dp),
-    )
+    InkSection(text = title)
     if (titles.isEmpty()) {
         Text(
             text = stringResource(MR.strings.storefront_no_genre_titles),
@@ -418,7 +403,11 @@ private fun StorefrontRail(title: String, titles: List<Manga>, onOpen: (Manga) -
         items(titles, key = { "${it.source}:${it.url}" }) { manga ->
             var aspect by remember(manga.thumbnailUrl) { mutableFloatStateOf(COVER_PLACEHOLDER_ASPECT) }
             Column(
-                modifier = Modifier.width(124.dp).clickable { onOpen(manga) }.padding(bottom = 6.dp),
+                modifier = Modifier.width(136.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .clickable { onOpen(manga) }
+                    .padding(8.dp),
             ) {
                 MangaCoverNatural(
                     data = manga.asMangaCover(),
@@ -430,7 +419,7 @@ private fun StorefrontRail(title: String, titles: List<Manga>, onOpen: (Manga) -
                     text = manga.title,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }

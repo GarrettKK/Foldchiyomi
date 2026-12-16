@@ -174,6 +174,8 @@ fun AppBarTitle(
         title?.let {
             Text(
                 text = it,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

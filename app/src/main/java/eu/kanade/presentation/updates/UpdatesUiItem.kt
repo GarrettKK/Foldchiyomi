@@ -33,15 +33,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.relativeDateText
+import eu.kanade.presentation.manga.components.COVER_PLACEHOLDER_ASPECT
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadIndicator
 import eu.kanade.presentation.manga.components.DotSeparatorText
-import eu.kanade.presentation.manga.components.COVER_PLACEHOLDER_ASPECT
 import eu.kanade.presentation.manga.components.MangaCoverNatural
+import eu.kanade.presentation.theme.InkSection
+import eu.kanade.presentation.theme.inkPanel
 import eu.kanade.presentation.util.relativeTimeSpanString
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
@@ -53,7 +54,6 @@ import mihon.icons.materialsymbols.roundedfilled.Circle
 import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.ListGroupHeader
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -77,7 +77,8 @@ internal fun LazyListScope.updatesLastUpdatedItem(
                 } else {
                     stringResource(MR.strings.updates_last_update_info, relativeTimeSpanString(lastUpdated))
                 },
-                fontStyle = FontStyle.Italic,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -116,7 +117,7 @@ internal fun LazyListScope.updatesUiItems(
     ) { item ->
         when (item) {
             is UpdatesUiModel.Header -> {
-                ListGroupHeader(
+                InkSection(
                     modifier = Modifier.animateItem(),
                     text = relativeDateText(item.date),
                 )
@@ -227,9 +228,10 @@ private fun UpdatesTitleHeader(
 
     Row(
         modifier = modifier
+            .inkPanel()
             .clickable(enabled = !selectionMode && collapsible, onClick = onToggle)
             .height(if (compactTucked) 58.dp else 76.dp)
-            .padding(horizontal = MaterialTheme.padding.medium),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MangaCoverNatural(
@@ -372,6 +374,7 @@ private fun UpdatesUiItem(
 
     Row(
         modifier = modifier
+            .then(if (grouped) Modifier else Modifier.inkPanel())
             .selectedBackground(selected)
             .combinedClickable(
                 onClick = onClick,
@@ -381,7 +384,7 @@ private fun UpdatesUiItem(
                 },
             )
             .height(64.dp)
-            .padding(horizontal = MaterialTheme.padding.medium),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Grouped chapter rows carry no cover of their own: the title header above

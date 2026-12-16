@@ -1,6 +1,5 @@
 package eu.kanade.presentation.more.settings.screen
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -24,13 +23,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
+import cafe.adriel.voyager.core.screen.Screen as VoyagerScreen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -39,6 +37,9 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.presentation.theme.InkSection
+import eu.kanade.presentation.theme.inkPanel
+import eu.kanade.presentation.theme.inkSearchField
 import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -61,7 +62,6 @@ import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
-import cafe.adriel.voyager.core.screen.Screen as VoyagerScreen
 
 object SettingsMainScreen : Screen() {
 
@@ -152,12 +152,10 @@ object SettingsMainScreen : Screen() {
                     item(key = "settings_inline_search") {
                         Surface(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .clip(RoundedCornerShape(24.dp))
+                                .inkSearchField()
                                 .clickable { navigator.navigate(SettingsSearchScreen(), twoPane) },
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(28.dp),
+                            color = Color.Transparent,
                         ) {
                             Row(
                                 modifier = Modifier
@@ -182,40 +180,18 @@ object SettingsMainScreen : Screen() {
 
                     groups.forEach { group ->
                         item(key = "header_${group.titleRes.hashCode()}") {
-                            Text(
-                                text = stringResource(group.titleRes),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 16.dp,
-                                    bottom = 4.dp,
-                                ),
-                            )
+                            InkSection(text = stringResource(group.titleRes))
                         }
                         items(
                             items = group.items,
                             key = { item -> item.titleRes.hashCode() },
                         ) { item ->
                             val selected = twoPane && activeScreenClass == item.screen::class
-                            var modifier: Modifier = Modifier
-                            var contentColor = LocalContentColor.current
-                            if (twoPane) {
-                                modifier = Modifier
-                                    .padding(horizontal = 8.dp)
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .then(
-                                        if (selected) {
-                                            Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                if (selected) {
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                            val modifier = Modifier.inkPanel(selected)
+                            val contentColor = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                LocalContentColor.current
                             }
                             CompositionLocalProvider(LocalContentColor provides contentColor) {
                                 TextPreferenceWidget(

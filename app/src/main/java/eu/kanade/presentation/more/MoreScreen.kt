@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -25,6 +26,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+import eu.kanade.presentation.theme.InkSection
 import eu.kanade.presentation.theme.paperBackground
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
@@ -42,7 +44,6 @@ import mihon.icons.materialsymbols.rounded.Storage
 import tachiyomi.core.common.Constants
 import tachiyomi.i18n.*
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.ListGroupHeader
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -78,7 +79,7 @@ fun MoreScreen(
                 }
 
                 item {
-                    ListGroupHeader(
+                    InkSection(
                         text = stringResource(MR.strings.pref_category_reading),
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -104,7 +105,7 @@ fun MoreScreen(
                 }
 
                 item {
-                    ListGroupHeader(text = stringResource(MR.strings.pref_category_downloads))
+                    InkSection(text = stringResource(MR.strings.pref_category_downloads))
                 }
                 item {
                     MoreGroupCard {
@@ -143,7 +144,7 @@ fun MoreScreen(
                 }
 
                 item {
-                    ListGroupHeader(text = stringResource(MR.strings.label_library))
+                    InkSection(text = stringResource(MR.strings.label_library))
                 }
                 item {
                     MoreGroupCard {
@@ -168,7 +169,7 @@ fun MoreScreen(
                 }
 
                 item {
-                    ListGroupHeader(text = stringResource(MR.strings.more_group_app))
+                    InkSection(text = stringResource(MR.strings.more_group_app))
                 }
                 item {
                     MoreGroupCard {
@@ -224,7 +225,7 @@ private fun MoreSummaryCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
