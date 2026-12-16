@@ -717,7 +717,6 @@ class SyncManager(
         }
         val localEntryByKey = localLibrary.entries.associateBy { it.key() }
         val localEntriesByUrl = localLibrary.entries.groupBy { it.url }
-        val favoriteAtUpdates = mutableListOf<MangaUpdate>()
 
         merged.manga.forEach { entry ->
             val snapshotRow = resolveRow(entry.key())
@@ -735,7 +734,9 @@ class SyncManager(
             if (entry.favoriteAt != null && row.favoriteAt != entry.favoriteAt &&
                 currentRow.favoriteAt == row.favoriteAt
             ) {
-                favoriteAtUpdates += MangaUpdate(row.id) { favoriteAt = entry.favoriteAt }
+                // Apply immediately after the freshness check so a concurrent
+                // removal later in this loop cannot be overwritten by a deferred batch.
+                mangaRepository.update(MangaUpdate(row.id) { favoriteAt = entry.favoriteAt })
             }
             // The reader's layer merges per field, this device first — the
             // restore precedent, applied at the row so a book matched by
@@ -747,11 +748,7 @@ class SyncManager(
                 mangaRepository.updateUserMetadata(row.id, mergedEdits)
             }
             val desiredCategoryIds = entry.categories.mapNotNull { categoryIdByName[it] }
-            val currentCategoryIds = if (snapshotRow != null) {
-                currentCategoryIdsByMangaId[row.id].orEmpty()
-            } else {
-                categoryRepository.getCategoriesByMangaId(row.id).map { it.id }
-            }
+            val desiredCategoryIdSet = desiredCategoryIds.toSet()
             // Skip the assignment only when it changed during publication:
             // the snapshot's assignment for this book is what the merge was
             // authorized to replace. A differing current set is a concurrent
@@ -763,10 +760,27 @@ class SyncManager(
                 ?.categories
                 ?.mapNotNull { categoryIdByName[it] }
                 ?.toSet()
-            val categoriesEditedDuringWrite = snapshotRow != null && snapshotCategoryIds != null &&
-                currentCategoryIds.toSet() != snapshotCategoryIds
-            if (!categoriesEditedDuringWrite && currentCategoryIds.toSet() != desiredCategoryIds.toSet()) {
-                mangaRepository.setMangaCategories(row.id, desiredCategoryIds)
+            val prefetchedCategoryIds = if (snapshotRow != null) {
+                currentCategoryIdsByMangaId[row.id].orEmpty().toSet()
+            } else {
+                null
+            }
+            val needsCategoryWrite = when {
+                snapshotRow == null -> true
+                snapshotCategoryIds != null && prefetchedCategoryIds != snapshotCategoryIds -> false
+                else -> prefetchedCategoryIds != desiredCategoryIdSet
+            }
+            if (needsCategoryWrite) {
+                // Re-read right before writing so a concurrent UI category edit
+                // that landed after the batch pre-fetch is never overwritten.
+                val freshCategoryIds = categoryRepository.getCategoriesByMangaId(row.id)
+                    .map { it.id }
+                    .toSet()
+                val editedConcurrently = snapshotRow != null && snapshotCategoryIds != null &&
+                    freshCategoryIds != snapshotCategoryIds
+                if (!editedConcurrently && freshCategoryIds != desiredCategoryIdSet) {
+                    mangaRepository.setMangaCategories(row.id, desiredCategoryIds)
+                }
             }
 
             // Name the source for a device that doesn't have the extension,
@@ -793,9 +807,6 @@ class SyncManager(
                     )
                 }
             }
-        }
-        if (favoriteAtUpdates.isNotEmpty()) {
-            mangaRepository.updateAll(favoriteAtUpdates)
         }
     }
 

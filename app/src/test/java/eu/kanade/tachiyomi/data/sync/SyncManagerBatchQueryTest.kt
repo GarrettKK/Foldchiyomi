@@ -91,9 +91,9 @@ class SyncManagerBatchQueryTest {
         )
         val stubRepo = CountingStubSourceRepository()
 
-        // Remote file has earlier favoriteAt on first 50 books (triggers favoriteAt updates),
-        // assigns "Reading" category to all 200 books, carries a non-blank uninstalled source name,
-        // and tombstones book #200 (after we seed published state with book #200).
+        // Remote file has earlier favoriteAt on first 50 books (triggers immediate guarded favoriteAt updates),
+        // assigns "Reading" category to first 10 books (leaving 189 unchanged to prove O(1) skip),
+        // carries a non-blank uninstalled source name, and tombstones book #200.
         val remoteManga = initialBooks.take(bookCount - 1).mapIndexed { idx, book ->
             SyncLibraryEntry(
                 sourceId = uninstalledSourceId,
@@ -102,7 +102,7 @@ class SyncManagerBatchQueryTest {
                 url = book.url,
                 title = book.title,
                 favoriteAt = if (idx < 50) 1_000L + idx else book.favoriteAt,
-                categories = listOf("Reading"),
+                categories = if (idx < 10) listOf("Reading") else emptyList(),
             )
         }
         val remoteTombstones = listOf(
@@ -163,13 +163,15 @@ class SyncManagerBatchQueryTest {
         historyRepo.singleGetCalls shouldBe 0
         historyRepo.batchGetCalls shouldBe 1
 
-        // 3. applyLibrary uses batched category query (0 per-manga calls).
-        categoryRepo.singleGetCalls shouldBe 0
+        // 3. applyLibrary uses 1 batch pre-fetch and only re-reads the 10 books whose categories change
+        //    (0 per-book reads for the 189 unchanged books).
         categoryRepo.batchGetCalls shouldBe 1
+        categoryRepo.singleGetCalls shouldBe 10
 
-        // 4. applyLibrary batches favoriteAt updates/removals via updateAll (0 single update calls).
-        mangaRepo.singleUpdateCalls shouldBe 0
-        mangaRepo.batchUpdateCalls shouldBe 2 // 1 for tombstone removal, 1 for favoriteAt updates
+        // 4. applyLibrary batches tombstone removals via updateAll and applies the 50 favoriteAt
+        //    updates immediately after their freshness check so concurrent removals survive.
+        mangaRepo.batchUpdateCalls shouldBe 1
+        mangaRepo.singleUpdateCalls shouldBe 50
 
         // 5. applyLibrary deduplicates stubSourceRepository lookups & upserts per unique sourceId.
         stubRepo.getCalls shouldBe 1
@@ -263,6 +265,148 @@ class SyncManagerBatchQueryTest {
         mangaRepo.getMangaById(removedBook.id).favoriteAt shouldBe reAddedAt
     }
 
+    @Test
+    fun `applyLibrary skips category overwrite when user edits a book after the batch prefetch`() = runTest {
+        val sourceId = 999L
+        val folderUri = "content://sync/folder"
+        val nowMillis = Instant.parse("2026-06-10T12:00:00Z").toEpochMilli()
+        val olderIso = Instant.ofEpochMilli(nowMillis - 10_000L).toString()
+        val newerIso = Instant.ofEpochMilli(nowMillis - 1_000L).toString()
+
+        val book1 = Manga.create().copy(id = 1L, source = sourceId, url = "/book/1", title = "B1", favoriteAt = 1_000L)
+        val book2 = Manga.create().copy(id = 2L, source = sourceId, url = "/book/2", title = "B2", favoriteAt = 1_000L)
+        val mangaRepo = CountingMangaRepository(listOf(book1, book2)).apply {
+            mangaCategories[1L] = listOf(1L) // Action
+            mangaCategories[2L] = listOf(1L) // Action
+            // Simulate user editing book2 -> Custom (3L) while applyLibrary is processing book1.
+            onSetMangaCategories = { mangaId ->
+                if (mangaId == 1L) {
+                    mangaCategories[2L] = listOf(3L)
+                }
+            }
+        }
+        val categoryRepo = CountingCategoryRepository(
+            categories = listOf(
+                Category(id = 1L, name = "Action", order = 0L, flags = 0L),
+                Category(id = 2L, name = "Reading", order = 1L, flags = 0L),
+                Category(id = 3L, name = "Custom", order = 2L, flags = 0L),
+            ),
+            mangaCategories = mangaRepo.mangaCategories,
+        )
+        val store = InMemorySyncFileStore(
+            content = SyncFileCodec.encode(
+                SyncFileData(
+                    manga = listOf(
+                        SyncLibraryEntry(
+                            sourceId = sourceId,
+                            url = "/book/1",
+                            title = "B1",
+                            favoriteAt = 1_000L,
+                            categories = listOf("Reading"),
+                            categoriesUpdatedAt = newerIso,
+                        ),
+                        SyncLibraryEntry(
+                            sourceId = sourceId,
+                            url = "/book/2",
+                            title = "B2",
+                            favoriteAt = 1_000L,
+                            categories = listOf("Reading"),
+                            categoriesUpdatedAt = newerIso,
+                        ),
+                    ),
+                    categories = listOf(
+                        SyncCategoryEntry("Action", 0L, 0L, olderIso),
+                        SyncCategoryEntry("Reading", 1L, 0L, olderIso),
+                        SyncCategoryEntry("Custom", 2L, 0L, olderIso),
+                    ),
+                ),
+            ),
+        )
+        val manager = SyncManager(
+            chapterRepository = CountingChapterRepository(emptyList()),
+            historyRepository = CountingHistoryRepository(emptyList(), emptyList()),
+            mangaRepository = mangaRepo,
+            categoryRepository = categoryRepo,
+            sourceManager = FakeSourceManager(),
+            stubSourceRepository = CountingStubSourceRepository(),
+            publishedStore = InMemoryPublishedStore(
+                SyncPublishedState(
+                    mangaKeys = setOf(SyncMangaKey(sourceId, "/book/1"), SyncMangaKey(sourceId, "/book/2")),
+                    bookCategories = listOf(
+                        PublishedBookCategories(sourceId, "/book/1", listOf("Action"), olderIso),
+                        PublishedBookCategories(sourceId, "/book/2", listOf("Action"), olderIso),
+                    ),
+                    folderUri = folderUri,
+                ),
+            ),
+            fileStore = store,
+            preferences = mockSyncPreferences(folderUri),
+            appScope = CoroutineScope(SupervisorJob()),
+            layoutPreferences = mockLayoutPreferences(),
+        ).apply {
+            this.nowMillis = { nowMillis }
+        }
+
+        manager.syncNow() shouldBe SyncManager.Outcome.SUCCESS
+
+        // Book 1 applied Reading; Book 2 kept concurrent user edit Custom (3L).
+        mangaRepo.mangaCategories[1L] shouldBe listOf(2L)
+        mangaRepo.mangaCategories[2L] shouldBe listOf(3L)
+    }
+
+    @Test
+    fun `applyLibrary does not resurrect a book removed concurrently while later books apply`() = runTest {
+        val sourceId = 999L
+        val folderUri = "content://sync/folder"
+        val nowMillis = Instant.parse("2026-06-10T12:00:00Z").toEpochMilli()
+
+        val book1 = Manga.create().copy(id = 1L, source = sourceId, url = "/book/1", title = "B1", favoriteAt = 2_000L)
+        val book2 = Manga.create().copy(id = 2L, source = sourceId, url = "/book/2", title = "B2", favoriteAt = 2_000L)
+        val mangaRepo = CountingMangaRepository(listOf(book1, book2)).apply {
+            // Simulate user removing book1 from library while applyLibrary is processing book2.
+            onGetMangaById = { mangaId ->
+                if (mangaId == 2L) {
+                    removeFromLibraryDirect(1L)
+                }
+            }
+        }
+        val store = InMemorySyncFileStore(
+            content = SyncFileCodec.encode(
+                SyncFileData(
+                    manga = listOf(
+                        SyncLibraryEntry(sourceId = sourceId, url = "/book/1", title = "B1", favoriteAt = 1_000L),
+                        SyncLibraryEntry(sourceId = sourceId, url = "/book/2", title = "B2", favoriteAt = 2_000L),
+                    ),
+                ),
+            ),
+        )
+        val manager = SyncManager(
+            chapterRepository = CountingChapterRepository(emptyList()),
+            historyRepository = CountingHistoryRepository(emptyList(), emptyList()),
+            mangaRepository = mangaRepo,
+            categoryRepository = CountingCategoryRepository(emptyList(), mangaRepo.mangaCategories),
+            sourceManager = FakeSourceManager(),
+            stubSourceRepository = CountingStubSourceRepository(),
+            publishedStore = InMemoryPublishedStore(
+                SyncPublishedState(
+                    mangaKeys = setOf(SyncMangaKey(sourceId, "/book/1"), SyncMangaKey(sourceId, "/book/2")),
+                    folderUri = folderUri,
+                ),
+            ),
+            fileStore = store,
+            preferences = mockSyncPreferences(folderUri),
+            appScope = CoroutineScope(SupervisorJob()),
+            layoutPreferences = mockLayoutPreferences(),
+        ).apply {
+            this.nowMillis = { nowMillis }
+        }
+
+        manager.syncNow() shouldBe SyncManager.Outcome.SUCCESS
+
+        // Book 1's concurrent removal must survive instead of being resurrected by a deferred updateAll.
+        mangaRepo.getMangaById(1L).favoriteAt shouldBe null
+    }
+
     private fun mockSyncPreferences(folderUri: String): SyncPreferences {
         val folderPref = mockk<Preference<String>> { every { get() } returns folderUri }
         val outcomePref = mockk<Preference<String>>(relaxed = true)
@@ -304,8 +448,18 @@ class SyncManagerBatchQueryTest {
         var getLibraryMangaCalls = 0
         var singleUpdateCalls = 0
         var batchUpdateCalls = 0
+        var onGetMangaById: ((Long) -> Unit)? = null
+        var onSetMangaCategories: ((Long) -> Unit)? = null
 
-        override suspend fun getMangaById(id: Long): Manga = byId.getValue(id)
+        fun removeFromLibraryDirect(id: Long) {
+            val current = byId[id] ?: return
+            byId[id] = current.copy(favoriteAt = null)
+        }
+
+        override suspend fun getMangaById(id: Long): Manga {
+            onGetMangaById?.invoke(id)
+            return byId.getValue(id)
+        }
         override fun getMangaByIdAsFlow(id: Long): Flow<Manga> = emptyFlow()
         override suspend fun getMangaByUrlAndSourceId(url: String, sourceId: Long): Manga? =
             byId.values.firstOrNull { it.url == url && it.source == sourceId }
@@ -342,6 +496,7 @@ class SyncManagerBatchQueryTest {
         override suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>) {
             setMangaCategoriesCalls += mangaId to categoryIds
             mangaCategories[mangaId] = categoryIds
+            onSetMangaCategories?.invoke(mangaId)
         }
         override suspend fun update(update: MangaUpdate): Boolean {
             singleUpdateCalls++
