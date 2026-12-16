@@ -104,6 +104,7 @@ fun LibraryViewModeToggle(
     mode: LibraryViewMode,
     onModeChange: (LibraryViewMode) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val pillShape = RoundedCornerShape(50)
     Row(
@@ -117,12 +118,14 @@ fun LibraryViewModeToggle(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         ViewModeSegment(
+            compact = compact,
             label = "Grid",
             icon = MaterialSymbols.Rounded.ViewModule,
             selected = mode == LibraryViewMode.Grid,
             onClick = { onModeChange(LibraryViewMode.Grid) },
         )
         ViewModeSegment(
+            compact = compact,
             label = "My Shelf",
             icon = MaterialSymbols.Rounded.CollectionsBookmark,
             selected = mode == LibraryViewMode.Shelf,
@@ -133,6 +136,7 @@ fun LibraryViewModeToggle(
 
 @Composable
 private fun ViewModeSegment(
+    compact: Boolean,
     label: String,
     icon: ImageVector,
     selected: Boolean,
@@ -152,7 +156,8 @@ private fun ViewModeSegment(
 
     Row(
         modifier = Modifier
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
             .clip(segmentShape)
             .background(containerColor, segmentShape)
             .semantics {
@@ -160,23 +165,25 @@ private fun ViewModeSegment(
                 this.role = Role.Tab
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = if (compact) 15.dp else 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = null,
+            contentDescription = if (compact) label else null,
             tint = contentColor,
             modifier = Modifier.size(18.dp),
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = contentColor,
-            maxLines = 1,
-        )
+        if (!compact) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+            )
+        }
     }
 }
 

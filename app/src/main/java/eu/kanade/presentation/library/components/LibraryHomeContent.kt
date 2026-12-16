@@ -937,66 +937,70 @@ private fun LibraryHomeHeaderContent(
             )
         }
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compactMode = maxWidth < 600.dp || LocalDensity.current.fontScale > 1.3f
         Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            HomeChipButton(
-                label = stringResource(MR.strings.all),
-                count = chipCounts[HomeChip.All],
-                selected = chip == HomeChip.All,
-                onClick = { onChipChange(HomeChip.All) },
-            )
-            HomeChipButton(
-                label = stringResource(MR.strings.label_manga),
-                count = chipCounts[HomeChip.Manga],
-                selected = chip == HomeChip.Manga,
-                onClick = { onChipChange(HomeChip.Manga) },
-            )
-            HomeChipButton(
-                label = stringResource(MR.strings.label_comics),
-                count = chipCounts[HomeChip.Comics],
-                selected = chip == HomeChip.Comics,
-                onClick = { onChipChange(HomeChip.Comics) },
-            )
-            val magazineCount = chipCounts[HomeChip.Magazines] ?: 0
-            if (magazineCount > 0) {
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
                 HomeChipButton(
-                    label = stringResource(MR.strings.label_magazines),
-                    count = magazineCount,
-                    selected = chip == HomeChip.Magazines,
-                    onClick = { onChipChange(HomeChip.Magazines) },
+                    label = stringResource(MR.strings.all),
+                    count = chipCounts[HomeChip.All],
+                    selected = chip == HomeChip.All,
+                    onClick = { onChipChange(HomeChip.All) },
                 )
-            }
-            val hotCount = chipCounts[HomeChip.Hot] ?: 0
-            if (hotCount > 0) {
                 HomeChipButton(
-                    label = stringResource(MR.strings.label_chip_hot),
-                    count = hotCount,
-                    selected = chip == HomeChip.Hot,
-                    onClick = { onChipChange(HomeChip.Hot) },
+                    label = stringResource(MR.strings.label_manga),
+                    count = chipCounts[HomeChip.Manga],
+                    selected = chip == HomeChip.Manga,
+                    onClick = { onChipChange(HomeChip.Manga) },
                 )
-            }
-            val updateSoonCount = chipCounts[HomeChip.UpdateSoon] ?: 0
-            if (updateSoonCount > 0) {
                 HomeChipButton(
-                    label = stringResource(MR.strings.label_chip_update_soon),
-                    count = updateSoonCount,
-                    selected = chip == HomeChip.UpdateSoon,
-                    onClick = { onChipChange(HomeChip.UpdateSoon) },
+                    label = stringResource(MR.strings.label_comics),
+                    count = chipCounts[HomeChip.Comics],
+                    selected = chip == HomeChip.Comics,
+                    onClick = { onChipChange(HomeChip.Comics) },
                 )
+                val magazineCount = chipCounts[HomeChip.Magazines] ?: 0
+                if (magazineCount > 0) {
+                    HomeChipButton(
+                        label = stringResource(MR.strings.label_magazines),
+                        count = magazineCount,
+                        selected = chip == HomeChip.Magazines,
+                        onClick = { onChipChange(HomeChip.Magazines) },
+                    )
+                }
+                val hotCount = chipCounts[HomeChip.Hot] ?: 0
+                if (hotCount > 0) {
+                    HomeChipButton(
+                        label = stringResource(MR.strings.label_chip_hot),
+                        count = hotCount,
+                        selected = chip == HomeChip.Hot,
+                        onClick = { onChipChange(HomeChip.Hot) },
+                    )
+                }
+                val updateSoonCount = chipCounts[HomeChip.UpdateSoon] ?: 0
+                if (updateSoonCount > 0) {
+                    HomeChipButton(
+                        label = stringResource(MR.strings.label_chip_update_soon),
+                        count = updateSoonCount,
+                        selected = chip == HomeChip.UpdateSoon,
+                        onClick = { onChipChange(HomeChip.UpdateSoon) },
+                    )
+                }
             }
+            LibraryViewModeToggle(
+                compact = compactMode,
+                mode = viewMode,
+                onModeChange = onViewModeChange,
+            )
         }
-        LibraryViewModeToggle(
-            mode = viewMode,
-            onModeChange = onViewModeChange,
-        )
     }
 }
 
