@@ -98,4 +98,34 @@ class GuidedReadingPlanTest {
     fun `bubble confidence does not block panel mode`() {
         assertFalse(plan(b = listOf(left.copy(confidence = 0f)), m = G.Mode.PANEL).needsReview)
     }
+
+    @Test
+    fun `RTL spread - ambiguous right page falls back, wordless left page keeps panel stops`() {
+        // Right constituent, read first in RTL: two half panels and one balloon
+        // straddling the seam between them - ownership is ambiguous (equal overlap,
+        // no margin), so the whole constituent page becomes the stop, flagged.
+        val rightPlan = plan(
+            p = listOf(r("r-left", 0f, 0f, .5f, 1f), r("r-right", .5f, 0f, 1f, 1f)),
+            b = listOf(r("straddle", .4f, .1f, .6f, .2f)),
+            d = G.Direction.RTL,
+        )
+        assertTrue(rightPlan.needsReview)
+        assertEquals(listOf(G.Kind.PAGE), rightPlan.stops.map { it.kind })
+
+        // Left constituent: two valid panels and no balloons at all - the valid
+        // empty list keeps one stop per panel, nothing flagged.
+        val leftPlan = plan(
+            p = listOf(r("l-top", 0f, 0f, 1f, .45f), r("l-bottom", 0f, .55f, 1f, 1f)),
+            b = emptyList(),
+            d = G.Direction.RTL,
+        )
+        assertFalse(leftPlan.needsReview)
+        assertEquals(listOf("panel:l-top", "panel:l-bottom"), leftPlan.stops.map { it.id })
+
+        // The session flattens a spread's constituents in reading order - RTL:
+        // right side first - into one target list, so the fallback stop and the
+        // panel stops are consecutive stops with no page turn between them.
+        val spreadStops = rightPlan.stops + leftPlan.stops
+        assertEquals(listOf("page", "panel:l-top", "panel:l-bottom"), spreadStops.map { it.id })
+    }
 }
