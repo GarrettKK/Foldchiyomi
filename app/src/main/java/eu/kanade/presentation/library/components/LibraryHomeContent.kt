@@ -10,9 +10,11 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -499,6 +501,9 @@ fun LibraryHomeContent(
                             onClickSearch = onClickSearch,
                             onClickLayoutSettings = onClickLayoutSettings,
                             onClickSettings = onClickSettings,
+                            // Dec 14 lock: the filter chips collapse away on
+                            // scroll; the title row and view toggle stay.
+                            chipsFolded = isGridScrolled,
                         )
                     }
 
@@ -581,14 +586,20 @@ fun LibraryHomeContent(
                         horizontalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridHorizontalSpacer),
                         verticalItemSpacing = CommonMangaItemDefaults.GridVerticalSpacer,
                     ) {
-                        if (continueReading.isNotEmpty() && manualCollapseOverride != true) {
+                        if (continueReading.isNotEmpty() && manualCollapseOverride != true && !isContinueCollapsed) {
                             item(key = "home_continue_reading", span = StaggeredGridItemSpan.FullLine) {
-                                // animateItem: a manual "Mini boxes" collapse
-                                // (or Expand) fades the deck out/in and slides
-                                // the items below into place instead of the
-                                // deck vanishing in one frame while the strip
-                                // is still animating. The graphicsLayer alpha
-                                // is the scroll crossfade (see deckAlphaState).
+                                // animateItem: a collapse (manual "Mini boxes"
+                                // or the scroll-driven auto-collapse) fades the
+                                // deck out/in and slides the items below into
+                                // place instead of the deck vanishing in one
+                                // frame while the strip is still animating.
+                                // Crucially the item leaves the grid entirely
+                                // once collapsed, so the grid reclaims its
+                                // height — the Dec 14 lock is full-size at
+                                // rest, collapsed to the pinned mini strip on
+                                // scroll, never a deck-sized blank. The
+                                // graphicsLayer alpha is the scroll crossfade
+                                // (see deckAlphaState).
                                 Box(
                                     modifier = Modifier
                                         .animateItem(
@@ -880,6 +891,7 @@ private fun LibraryHomeHeaderContent(
     onClickSearch: () -> Unit,
     onClickLayoutSettings: () -> Unit,
     onClickSettings: () -> Unit,
+    chipsFolded: Boolean = false,
 ) {
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
@@ -928,11 +940,27 @@ private fun LibraryHomeHeaderContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            // The chips fold away on scroll (Dec 14 lock, Grid header only —
+            // the Shelf pill passes chipsFolded = false). Tweened like the
+            // mini strip so the header height never bounces mid-scroll; the
+            // view-mode toggle stays put.
+            AnimatedVisibility(
+                visible = !chipsFolded,
+                modifier = Modifier.weight(1f),
+                enter = fadeIn(animationSpec = tween(durationMillis = 200)) +
+                    expandHorizontally(
+                        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                    ),
+                exit = fadeOut(animationSpec = tween(durationMillis = 150)) +
+                    shrinkHorizontally(
+                        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                    ),
             ) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
                 HomeChipButton(
                     label = stringResource(MR.strings.all),
                     count = chipCounts[HomeChip.All],
@@ -977,6 +1005,7 @@ private fun LibraryHomeHeaderContent(
                         selected = chip == HomeChip.UpdateSoon,
                         onClick = { onChipChange(HomeChip.UpdateSoon) },
                     )
+                }
                 }
             }
             LibraryViewModeToggle(
