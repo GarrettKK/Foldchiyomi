@@ -124,9 +124,12 @@ class GuidedReadingSession private constructor(
                     // none) stays distinct from invalid or ambiguous detections:
                     // GuidedReadingPlan.build turns the former into panel stops and
                     // the latter into the full-page stop, never a silent omission.
+                    // Detector bounds are padded past the image edge, so balloons
+                    // convert through clippedRegion - padding alone must never
+                    // drop a successful detection (e.g. one touching the seam).
                     val balloons = BubbleZoom.findAll(map, source.openEdge)
                         .mapNotNull {
-                            GuidedReadingSource.region(
+                            GuidedReadingSource.clippedRegion(
                                 intArrayOf(it.x0, it.y0, it.x0 + it.width, it.y0 + it.height),
                                 map.width, map.height,
                             )
