@@ -8,7 +8,9 @@ import kotlinx.coroutines.withContext
 import kotlin.math.min
 
 /**
- * Slice 1: panel-first guided reading, over the original page texture.
+ * Guided reading over the original page texture, in dialogue mode: balloon stops
+ * where the detector finds dialogue, panel stops for wordless panels, and the full
+ * page - never a silent skip - where detection is ambiguous (see [GuidedReadingPlan]).
  * Caller owns this short-lived session on the viewer thread; no UI or preference changes.
  * A replaced page, changed reading direction, or missing image declines rather than jumping.
  */
@@ -18,7 +20,7 @@ class GuidedReadingSession private constructor(
     private val reversed: Boolean,
     private val targets: List<Target>,
 ) {
-    private data class Source(val image: Image, val slot: Int, val map: InkMap)
+    private data class Source(val image: Image, val slot: Int, val map: InkMap, val openEdge: Int)
     private data class Target(val image: Image, val slot: Int, val stop: GuidedReadingPlan.Stop)
 
     var index: Int = 0
@@ -95,7 +97,14 @@ class GuidedReadingSession private constructor(
                     val slot = if (page is ImagePage.ImageSpread) {
                         if (offsetX < 0f) -1 else 1
                     } else 0
-                    sources += Source(image, slot, map)
+                    // Same seam rule as BubbleZoom: a spread side's inner edge is open,
+                    // so a balloon cut by the seam still counts on that side.
+                    val openEdge = when {
+                        page !is ImagePage.ImageSpread -> BubbleDetector.NO_EDGE
+                        offsetX < 0f -> BubbleDetector.RIGHT_EDGE
+                        else -> BubbleDetector.LEFT_EDGE
+                    }
+                    sources += Source(image, slot, map, openEdge)
                 }
             }
             // Do not silently skip an undecoded spread side.
@@ -110,9 +119,23 @@ class GuidedReadingSession private constructor(
                         map.width.toLong() * map.height != map.luma.size.toLong()) return@withContext emptyList()
                     val regions = PanelZoom.panelOrder(map, reversed)
                         .mapNotNull { GuidedReadingSource.region(it, map.width, map.height) }
+                    // The detector's real balloons, in the same source-normalized
+                    // form as the panels. A valid empty list (detector ran, found
+                    // none) stays distinct from invalid or ambiguous detections:
+                    // GuidedReadingPlan.build turns the former into panel stops and
+                    // the latter into the full-page stop, never a silent omission.
+                    // Detector bounds are padded past the image edge, so balloons
+                    // convert through clippedRegion - padding alone must never
+                    // drop a successful detection (e.g. one touching the seam).
+                    val balloons = BubbleZoom.findAll(map, source.openEdge)
+                        .mapNotNull {
+                            GuidedReadingSource.clippedRegion(
+                                intArrayOf(it.x0, it.y0, it.x0 + it.width, it.y0 + it.height),
+                                map.width, map.height,
+                            )
+                        }
                     val plan = GuidedReadingPlan.build(
-                        if (regions.size <= 1) emptyList() else regions,
-                        emptyList(), GuidedReadingPlan.Mode.PANEL, direction,
+                        regions, balloons, GuidedReadingPlan.Mode.DIALOGUE, direction,
                     )
                     plan.stops.map { Target(source.image, source.slot, it) }
                 }

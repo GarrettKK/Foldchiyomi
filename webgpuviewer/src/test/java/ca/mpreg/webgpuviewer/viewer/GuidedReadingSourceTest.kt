@@ -51,6 +51,51 @@ class GuidedReadingSourceTest {
     }
 
     @Test
+    fun `padded balloon at image edge survives clipping`() {
+        // Detector PAD pushes a seam-touching balloon 4px past the left edge:
+        // plain region() drops it, clippedRegion keeps it at the image edge.
+        val padded = intArrayOf(-4, 16, 34, 64)
+        assertNull(S.region(padded, 100, 200))
+        val clipped = S.clippedRegion(padded, 100, 200)
+        assertNotNull(clipped)
+        assertEquals(GuidedReadingPlan.Bounds(0f, .08f, .34f, .32f), clipped!!.bounds)
+    }
+
+    @Test
+    fun `padded balloon past far edges clipped to image`() {
+        val clipped = S.clippedRegion(intArrayOf(72, 146, 104, 204), 100, 200)
+        assertNotNull(clipped)
+        assertEquals(GuidedReadingPlan.Bounds(.72f, .73f, 1f, 1f), clipped!!.bounds)
+    }
+
+    @Test
+    fun `clipped region matches region when fully inside`() {
+        assertEquals(region, S.clippedRegion(rect, 100, 200))
+    }
+
+    @Test
+    fun `rect missing the image entirely clips to nothing`() {
+        assertNull(S.clippedRegion(intArrayOf(-20, -20, -8, -8), 100, 200))
+        assertNull(S.clippedRegion(intArrayOf(120, 0, 140, 50), 100, 200))
+    }
+
+    @Test
+    fun `clipped edge balloon still yields its dialogue stop`() {
+        val panel = S.region(intArrayOf(0, 0, 100, 200), 100, 200)
+        val balloon = S.clippedRegion(intArrayOf(-4, 16, 34, 64), 100, 200)
+        assertNotNull(panel)
+        assertNotNull(balloon)
+        val plan = GuidedReadingPlan.build(
+            listOf(panel!!), listOf(balloon!!),
+            GuidedReadingPlan.Mode.DIALOGUE, GuidedReadingPlan.Direction.LTR,
+        )
+        assertEquals(1, plan.stops.size)
+        assertEquals(GuidedReadingPlan.Kind.DIALOGUE, plan.stops[0].kind)
+        assertEquals(balloon.bounds, plan.stops[0].bounds)
+        assertTrue(!plan.needsReview)
+    }
+
+    @Test
     fun `portrait letterbox projection`() {
         assertNotNull(region)
         assertTrue(near(S.project(region!!.bounds, floatArrayOf(.1f, 0f, .9f, 1f)), floatArrayOf(.3f, .25f, .7f, .75f)))

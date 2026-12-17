@@ -14,6 +14,24 @@ object GuidedReadingSource {
         return GuidedReadingPlan.Region("${width}x${height}:${l},${t},${r},${b}", bounds, 1f)
     }
 
+    /**
+     * Like [region], but clips the rect to the image first. Balloon detections carry
+     * detector padding (BubbleDetector PAD) that can extend past the image edge; a
+     * successful detection must never be dropped for padding alone. Null only when
+     * the rect misses the image entirely or clips down to nothing.
+     */
+    fun clippedRegion(rect: IntArray, width: Int, height: Int): GuidedReadingPlan.Region? {
+        if (width <= 0 || height <= 0 || rect.size != 4) return null
+        val (l, t, r, b) = rect
+        return region(
+            intArrayOf(
+                l.coerceIn(0, width), t.coerceIn(0, height),
+                r.coerceIn(0, width), b.coerceIn(0, height),
+            ),
+            width, height,
+        )
+    }
+
     fun project(bounds: GuidedReadingPlan.Bounds, placement: FloatArray): FloatArray? {
         if (!bounds.valid || placement.size != 4 || placement.any { !it.isFinite() }) return null
         val (l, t, r, b) = placement
