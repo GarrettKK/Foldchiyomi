@@ -206,7 +206,6 @@ fun LibraryShelfView(
     showExtensionTrackPromo: Boolean = false,
     onClickExtensionTrack: () -> Unit = {},
     onDismissExtensionTrackPromo: () -> Unit = {},
-    updateCard: (@Composable () -> Unit)? = null,
 ) {
     if (items.isEmpty()) {
         // The empty message replaces the deck and metadata, but the
@@ -222,9 +221,6 @@ fun LibraryShelfView(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // The update card heads the Shelf too, as it heads the Grid.
-            updateCard?.invoke()
-
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -341,9 +337,6 @@ fun LibraryShelfView(
             // already uses this top-aligned form.
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // The update card heads the Shelf too, as it heads the Grid.
-            updateCard?.invoke()
-
             // Dispose the deck's gesture scope and drag offset if a flick's targets change.
             val coverIds = remember(covers) { covers.map { it.id } }
             key(groups, coverIds) {

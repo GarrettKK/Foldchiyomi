@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.release.interactor.newerStableTag
 
-class LibraryUpdateCardTest {
+class UpdateSplashTest {
     @Test
     fun strictStableUpgrade() {
         assertTrue(newerStableTag("1.8.37", "v1.8.38"))

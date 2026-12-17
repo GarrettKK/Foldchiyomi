@@ -280,6 +280,8 @@ class MainActivity : BaseActivity() {
                     }
 
                     if (isLaunch) CrashRecoveryGate()
+
+                    if (isLaunch) UpdateSplashGate(navigator)
                 }
             }
         }
@@ -354,6 +356,34 @@ class MainActivity : BaseActivity() {
             }
                 .collectLatest { handleIntentAction(it, navigator) }
         }
+    }
+
+    /**
+     * Update splash (Bryan's Dec 17, 2026 call): when the launch check finds
+     * a stable update, the splash is the first thing shown on app open —
+     * it replaces the old Library Home update card. Update now hands off to
+     * the existing update screen; the splash's other actions live in
+     * [UpdateSplash] itself.
+     */
+    @Composable
+    private fun UpdateSplashGate(navigator: Navigator) {
+        val update by LibraryUpdatePrompt.release.collectAsState()
+        val pendingRelease = update ?: return
+        eu.kanade.tachiyomi.data.updater.UpdateSplash(
+            release = pendingRelease,
+            onUpdateNow = {
+                navigator.push(
+                    eu.kanade.tachiyomi.ui.more.NewUpdateScreen(
+                        pendingRelease.version,
+                        pendingRelease.info,
+                        pendingRelease.releaseLink,
+                        pendingRelease.downloadLink,
+                        pendingRelease.digest,
+                    ),
+                )
+                LibraryUpdatePrompt.dismiss()
+            },
+        )
     }
 
     @Composable

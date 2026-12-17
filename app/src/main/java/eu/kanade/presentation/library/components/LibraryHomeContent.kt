@@ -220,7 +220,6 @@ fun LibraryHomeContent(
     onInlineDetailChapterClick: (Chapter) -> Unit = {},
     onInlineDetailClose: () -> Unit = {},
     readingStats: ReadingStats? = null,
-    updateCard: (@Composable () -> Unit)? = null,
     showExtensionTrackPromo: Boolean = false,
     onClickExtensionTrack: () -> Unit = {},
     onDismissExtensionTrackPromo: () -> Unit = {},
@@ -254,9 +253,9 @@ fun LibraryHomeContent(
     // expanding strip. Read in the deck item's graphicsLayer (draw phase), so
     // scrolling does not recompose the deck.
     val deckFadeRangePx = with(density) { CONTINUE_DECK_FADE_RANGE_DP.dp.roundToPx() }
-    // The update card, when shown, sits above the deck and shifts its grid
-    // index by one; the deck's fade/collapse math is deck-relative.
-    val deckIndex = if (updateCard != null) 1 else 0
+    // The deck is the grid's first item (the update prompt moved to a
+    // launch splash); the deck's fade/collapse math is deck-relative.
+    val deckIndex = 0
     val deckAlphaState = remember(gridState, deckFadeRangePx, deckIndex) {
         derivedStateOf {
             val (deckFirstIndex, deckFirstOffsetPx) = deckRelativeScroll(
@@ -425,7 +424,6 @@ fun LibraryHomeContent(
                     showExtensionTrackPromo = showExtensionTrackPromo,
                     onClickExtensionTrack = onClickExtensionTrack,
                     onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
-                    updateCard = updateCard,
                         )
                     },
                     endContent = {
@@ -465,7 +463,6 @@ fun LibraryHomeContent(
                     showExtensionTrackPromo = showExtensionTrackPromo,
                     onClickExtensionTrack = onClickExtensionTrack,
                     onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
-                    updateCard = updateCard,
                 )
             }
         } else {
@@ -584,11 +581,6 @@ fun LibraryHomeContent(
                         horizontalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridHorizontalSpacer),
                         verticalItemSpacing = CommonMangaItemDefaults.GridVerticalSpacer,
                     ) {
-                        if (updateCard != null) {
-                            item(key = "home_app_update", span = StaggeredGridItemSpan.FullLine) {
-                                updateCard()
-                            }
-                        }
                         if (continueReading.isNotEmpty() && manualCollapseOverride != true) {
                             item(key = "home_continue_reading", span = StaggeredGridItemSpan.FullLine) {
                                 // animateItem: a manual "Mini boxes" collapse
