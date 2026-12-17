@@ -281,7 +281,11 @@ class MainActivity : BaseActivity() {
 
                     if (isLaunch) CrashRecoveryGate()
 
-                    if (isLaunch) UpdateSplashGate(navigator)
+                    // Not launch-gated: the gate renders only while a release
+                    // is pending, and a rotation mid-check recreates the
+                    // activity with isLaunch false — the pending splash must
+                    // survive that (Codex P2 on PR #62).
+                    UpdateSplashGate(navigator)
                 }
             }
         }
