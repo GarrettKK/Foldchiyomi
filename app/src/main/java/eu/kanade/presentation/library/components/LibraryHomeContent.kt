@@ -735,25 +735,17 @@ fun LibraryHomeContent(
                     }
                 }
 
-                if (readingStats != null) {
-                    item(key = "home_reading_gently", span = StaggeredGridItemSpan.FullLine) {
-                        ReadingGentlyCard(
-                            stats = readingStats,
-                            modifier = Modifier.padding(top = 16.dp),
-                        )
-                    }
-                }
-
-                item(key = "home_extension_track_entry", span = StaggeredGridItemSpan.FullLine) {
-                    if (showExtensionTrackPromo) {
+                // Library Home stays covers-first: no stats card in the home
+                // flow (overall stats live on the Extension Track screen and,
+                // per the Dec 14 design, behind the profile button), and the
+                // Extension Track promo renders only until dismissed — its X
+                // removes it completely, with no permanent entry row left
+                // behind (Dec 11 rule).
+                if (showExtensionTrackPromo) {
+                    item(key = "home_extension_track_entry", span = StaggeredGridItemSpan.FullLine) {
                         ExtensionTrackPromoCard(
                             onClick = onClickExtensionTrack,
                             onDismiss = onDismissExtensionTrackPromo,
-                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                        )
-                    } else {
-                        ExtensionTrackEntryRow(
-                            onClick = onClickExtensionTrack,
                             modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                         )
                     }

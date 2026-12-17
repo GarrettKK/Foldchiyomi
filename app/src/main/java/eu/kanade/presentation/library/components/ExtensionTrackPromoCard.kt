@@ -31,61 +31,13 @@ import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
 import mihon.icons.materialsymbols.rounded.Close
 
 /**
- * The permanent Extension Track entry, shown once the promo card has been
- * dismissed: dismissal retires the promo, never access to the screen — this
- * slim row keeps the way in, in both Library Home view modes.
- */
-@Composable
-fun ExtensionTrackEntryRow(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.paperElevatedColor,
-        border = BorderStroke(1.dp, MaterialTheme.warmProgressTrackColor),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "Extension Track",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "The experiments shelf: posture-aware dock, fold-aware resume, " +
-                        "crash recovery, and guilt-free stats.",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                imageVector = MaterialSymbols.AutoMirroredRounded.ArrowForward,
-                contentDescription = null,
-                tint = MaterialTheme.inkCurlAccent,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-/**
- * Extension Track entry card for the top of Library Home (below the floating
- * header pill): warm tan gradient, "New prototype" tag, and a chevron, per the
- * Library Home prototype's `.ext-entry`. Dismissible; the dismissal persists
- * (see UiPreferences.extensionTrackPromoDismissed). Tapping opens the
- * Extension Track screen, home of the experiments the card promotes.
+ * Extension Track entry card for Library Home: warm tan gradient, "New
+ * prototype" tag, and a chevron, per the Library Home prototype's
+ * `.ext-entry`. Dismissible, and the dismissal is complete — the X removes
+ * the card for good, with no permanent entry row left behind (Dec 11 rule);
+ * the dismissal persists (see UiPreferences.extensionTrackPromoDismissed).
+ * Tapping opens the Extension Track screen, home of the experiments the
+ * card promotes.
  */
 @Composable
 fun ExtensionTrackPromoCard(

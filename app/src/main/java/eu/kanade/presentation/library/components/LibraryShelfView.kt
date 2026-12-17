@@ -209,9 +209,9 @@ fun LibraryShelfView(
     updateCard: (@Composable () -> Unit)? = null,
 ) {
     if (items.isEmpty()) {
-        // The empty message replaces the deck and metadata, but the global
-        // cards are not title-dependent: the Extension Track way in and the
-        // reading stats stay visible for an empty filter too, as in Grid.
+        // The empty message replaces the deck and metadata, but the
+        // Extension Track promo is not title-dependent: it stays visible
+        // for an empty filter too, until dismissed, as in Grid.
         Column(
             modifier = modifier
                 .fillMaxSize()
@@ -251,7 +251,6 @@ fun LibraryShelfView(
                 )
             }
             ShelfGlobalCards(
-                readingStats = readingStats,
                 showExtensionTrackPromo = showExtensionTrackPromo,
                 onClickExtensionTrack = onClickExtensionTrack,
                 onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
@@ -371,10 +370,9 @@ fun LibraryShelfView(
                 onResumeClick = { onResumeClick(activeItem) },
             )
 
-            // The Library Home cards live in Shelf mode too, below the
-            // metadata card in the same scroll.
+            // The Extension Track promo lives in Shelf mode too, below the
+            // metadata card in the same scroll, until dismissed.
             ShelfGlobalCards(
-                readingStats = readingStats,
                 showExtensionTrackPromo = showExtensionTrackPromo,
                 onClickExtensionTrack = onClickExtensionTrack,
                 onDismissExtensionTrackPromo = onDismissExtensionTrackPromo,
@@ -384,15 +382,15 @@ fun LibraryShelfView(
 }
 
 /**
- * The global (not title-dependent) Library Home cards as they appear in
- * Shelf mode: the Extension Track way in — promo until dismissed, then the
- * permanent entry row — and the "Your reading, gently" stats card when
- * there are stats. Rendered under the shelf content and in the empty
- * state alike.
+ * The global (not title-dependent) Library Home card as it appears in
+ * Shelf mode: the Extension Track promo, rendered under the shelf content
+ * and in the empty state alike — but only until dismissed. Its X removes
+ * it completely (Dec 11 rule); no entry row replaces it, and the reading
+ * stats card no longer sits in the home flow (stats live on the Extension
+ * Track screen and behind the profile button, per the Dec 14 design).
  */
 @Composable
 private fun ShelfGlobalCards(
-    readingStats: ReadingStats?,
     showExtensionTrackPromo: Boolean,
     onClickExtensionTrack: () -> Unit,
     onDismissExtensionTrackPromo: () -> Unit,
@@ -402,12 +400,6 @@ private fun ShelfGlobalCards(
             onClick = onClickExtensionTrack,
             onDismiss = onDismissExtensionTrackPromo,
         )
-    } else {
-        ExtensionTrackEntryRow(onClick = onClickExtensionTrack)
-    }
-
-    if (readingStats != null) {
-        ReadingGentlyCard(stats = readingStats)
     }
 }
 
