@@ -29,8 +29,8 @@ android {
     defaultConfig {
         applicationId = "app.foldchiyomi"
 
-        versionCode = 59
-        versionName = "1.8.41"
+        versionCode = 60
+        versionName = "1.8.42"
 
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
 
