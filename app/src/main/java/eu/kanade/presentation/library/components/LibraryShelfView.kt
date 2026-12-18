@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -206,6 +207,7 @@ fun LibraryShelfView(
     showExtensionTrackPromo: Boolean = false,
     onClickExtensionTrack: () -> Unit = {},
     onDismissExtensionTrackPromo: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     if (items.isEmpty()) {
         // The empty message replaces the deck and metadata, but the
@@ -215,7 +217,7 @@ fun LibraryShelfView(
             modifier = modifier
                 .fillMaxSize()
                 .padding(bottom = bottomViewportInset)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(contentPadding)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -324,7 +326,7 @@ fun LibraryShelfView(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = bottomViewportInset)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(contentPadding)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

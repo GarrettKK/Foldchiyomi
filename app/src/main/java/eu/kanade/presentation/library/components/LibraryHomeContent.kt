@@ -235,6 +235,10 @@ fun LibraryHomeContent(
     val density = LocalDensity.current
     var headerHeight by remember { mutableStateOf(GlassHeaderHeightFallback) }
     val gridState = rememberLazyStaggeredGridState()
+    val shelfScrollState = rememberScrollState()
+    val isShelfScrolled by remember(shelfScrollState) {
+        derivedStateOf { shelfScrollState.value > 0 }
+    }
     val miniStripListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val collapseThresholdPx = with(density) { CONTINUE_COLLAPSE_THRESHOLD_DP.dp.roundToPx() }
     val expandThresholdPx = with(density) { CONTINUE_EXPAND_HYSTERESIS_DP.dp.roundToPx() }
@@ -421,6 +425,7 @@ fun LibraryHomeContent(
                             onTapCover = onTapShelfCover,
                             onResumeClick = onResumeShelfItem,
                             contentPadding = shelfContentPadding,
+                            scrollState = shelfScrollState,
                             bottomViewportInset = bottomViewportInset,
                     readingStats = readingStats,
                     showExtensionTrackPromo = showExtensionTrackPromo,
@@ -460,6 +465,7 @@ fun LibraryHomeContent(
                     onTapCover = onTapShelfCover,
                     onResumeClick = onResumeShelfItem,
                     contentPadding = shelfContentPadding,
+                    scrollState = shelfScrollState,
                     bottomViewportInset = bottomViewportInset,
                     readingStats = readingStats,
                     showExtensionTrackPromo = showExtensionTrackPromo,
@@ -807,6 +813,7 @@ fun LibraryHomeContent(
                     onClickSearch = onClickSearch,
                     onClickLayoutSettings = onClickLayoutSettings,
                     onClickSettings = onClickSettings,
+                    chipsFolded = isShelfScrolled,
                 )
             }
         }
@@ -937,13 +944,15 @@ private fun LibraryHomeHeaderContent(
         val compactMode = maxWidth < 600.dp || LocalDensity.current.fontScale > 1.3f
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = if (viewMode == LibraryViewMode.Shelf) {
+                Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End)
+            } else {
+                Arrangement.spacedBy(8.dp)
+            },
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            // The chips fold away on scroll (Dec 14 lock, Grid header only —
-            // the Shelf pill passes chipsFolded = false). Tweened like the
-            // mini strip so the header height never bounces mid-scroll; the
-            // view-mode toggle stays put.
+            // The chips fold away when their view scrolls off the top.
+            // Keep the view-mode toggle available throughout the animation.
             AnimatedVisibility(
                 visible = !chipsFolded,
                 modifier = Modifier.weight(1f),
