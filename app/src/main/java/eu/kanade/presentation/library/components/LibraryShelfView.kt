@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -206,6 +207,7 @@ fun LibraryShelfView(
     showExtensionTrackPromo: Boolean = false,
     onClickExtensionTrack: () -> Unit = {},
     onDismissExtensionTrackPromo: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     if (items.isEmpty()) {
         // The empty message replaces the deck and metadata, but the
@@ -215,7 +217,7 @@ fun LibraryShelfView(
             modifier = modifier
                 .fillMaxSize()
                 .padding(bottom = bottomViewportInset)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(contentPadding)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -324,7 +326,7 @@ fun LibraryShelfView(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = bottomViewportInset)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(contentPadding)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
