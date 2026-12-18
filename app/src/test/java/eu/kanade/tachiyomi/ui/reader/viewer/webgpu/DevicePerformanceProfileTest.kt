@@ -34,6 +34,48 @@ class DevicePerformanceProfileTest {
     }
 
     @Test
+    fun `razr fold diagnostics inputs sm8845 and blanc board with 15195 mib resolve to flagship budget`() {
+        // Exact inputs from the Razr Fold 2026 Local Diagnostics paste (Dec 17, 2026):
+        // SoC model SM8845, hardware/board "QTI qcom blanc", 15195 MiB RAM.
+        val budget = DevicePerformanceProfile.resolve(
+            totalRamMiB = 15_195L,
+            socModel = "SM8845",
+            hardware = "QTI qcom blanc",
+        )
+        assertEquals(DevicePerformanceTier.FLAGSHIP, budget.tier)
+        assertEquals(512, budget.artCnnTileSize)
+        assertEquals(3, budget.preloadAhead)
+        assertEquals(9, budget.decodedCacheCap)
+        assertTrue(budget.allowPageLevelNeuralBake)
+    }
+
+    @Test
+    fun `snapdragon 8 gen 5 sm8845 soc alone with 16gb resolves to flagship budget`() {
+        val budget = DevicePerformanceProfile.resolve(
+            totalRamMiB = 15_360L,
+            socModel = "SM8845",
+        )
+        assertEquals(DevicePerformanceTier.FLAGSHIP, budget.tier)
+        assertEquals(512, budget.artCnnTileSize)
+        assertEquals(3, budget.preloadAhead)
+        assertEquals(9, budget.decodedCacheCap)
+        assertTrue(budget.allowPageLevelNeuralBake)
+    }
+
+    @Test
+    fun `razr fold board codename blanc alone with 16gb resolves to flagship budget`() {
+        val budget = DevicePerformanceProfile.resolve(
+            totalRamMiB = 15_360L,
+            hardware = "blanc",
+        )
+        assertEquals(DevicePerformanceTier.FLAGSHIP, budget.tier)
+        assertEquals(512, budget.artCnnTileSize)
+        assertEquals(3, budget.preloadAhead)
+        assertEquals(9, budget.decodedCacheCap)
+        assertTrue(budget.allowPageLevelNeuralBake)
+    }
+
+    @Test
     fun `razr fold board codename canoe with 16gb resolves to flagship budget`() {
         val budget = DevicePerformanceProfile.resolve(
             totalRamMiB = 15_360L,
