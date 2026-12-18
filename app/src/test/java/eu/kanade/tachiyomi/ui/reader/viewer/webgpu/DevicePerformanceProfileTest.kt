@@ -102,16 +102,38 @@ class DevicePerformanceProfileTest {
     }
 
     @Test
-    fun `unknown board codename with 16gb still falls back to constrained budget`() {
+    fun `unknown board codename with 16gb lands on balanced via the ram floor safety net`() {
         val budget = DevicePerformanceProfile.resolve(
             totalRamMiB = 16_384L,
             hardware = "somefutureboard",
         )
+        assertEquals(DevicePerformanceTier.BALANCED, budget.tier)
+        assertEquals(384, budget.artCnnTileSize)
+        assertEquals(2, budget.preloadAhead)
+        assertEquals(7, budget.decodedCacheCap)
+        assertFalse(budget.allowPageLevelNeuralBake)
+    }
+
+    @Test
+    fun `unknown hardware below the ram floor still falls back to constrained`() {
+        val budget = DevicePerformanceProfile.resolve(
+            totalRamMiB = 8_192L,
+            hardware = "somefutureboard",
+        )
         assertEquals(DevicePerformanceTier.CONSTRAINED, budget.tier)
         assertEquals(256, budget.artCnnTileSize)
-        assertEquals(1, budget.preloadAhead)
-        assertEquals(6, budget.decodedCacheCap)
-        assertFalse(budget.allowPageLevelNeuralBake)
+    }
+
+    @Test
+    fun `weak chip detection beats the ram floor safety net`() {
+        // The TCL tablet's Adreno 613 class must stay CONSTRAINED even if a
+        // future SKU ships with flagship-class RAM (Bryan's Dec 17 rule).
+        val budget = DevicePerformanceProfile.resolve(
+            totalRamMiB = 16_384L,
+            gpuRenderer = "Adreno (TM) 613",
+        )
+        assertEquals(DevicePerformanceTier.CONSTRAINED, budget.tier)
+        assertEquals(384, budget.artCnnTileSize)
     }
 
     @Test
@@ -183,7 +205,7 @@ class DevicePerformanceProfileTest {
     }
 
     @Test
-    fun `unknown or unrecognized soc and gpu default to constrained budget even with 16gb ram`() {
+    fun `unknown or unrecognized soc and gpu with flagship class ram land on balanced`() {
         val blank = DevicePerformanceProfile.resolve(
             totalRamMiB = 16_384L,
         )
@@ -192,16 +214,16 @@ class DevicePerformanceProfileTest {
             gpuRenderer = "PowerVR Rogue BXE-4-32",
             socModel = "UNISOC_T999",
         )
-        assertEquals(DevicePerformanceTier.CONSTRAINED, blank.tier)
-        assertEquals(256, blank.artCnnTileSize)
-        assertEquals(1, blank.preloadAhead)
-        assertEquals(6, blank.decodedCacheCap)
+        assertEquals(DevicePerformanceTier.BALANCED, blank.tier)
+        assertEquals(384, blank.artCnnTileSize)
+        assertEquals(2, blank.preloadAhead)
+        assertEquals(7, blank.decodedCacheCap)
         assertFalse(blank.allowPageLevelNeuralBake)
 
-        assertEquals(DevicePerformanceTier.CONSTRAINED, unrecognized.tier)
-        assertEquals(256, unrecognized.artCnnTileSize)
-        assertEquals(1, unrecognized.preloadAhead)
-        assertEquals(6, unrecognized.decodedCacheCap)
+        assertEquals(DevicePerformanceTier.BALANCED, unrecognized.tier)
+        assertEquals(384, unrecognized.artCnnTileSize)
+        assertEquals(2, unrecognized.preloadAhead)
+        assertEquals(7, unrecognized.decodedCacheCap)
         assertFalse(unrecognized.allowPageLevelNeuralBake)
     }
 }

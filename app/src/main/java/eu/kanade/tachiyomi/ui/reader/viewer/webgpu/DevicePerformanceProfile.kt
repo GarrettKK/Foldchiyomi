@@ -209,8 +209,19 @@ object DevicePerformanceProfile {
             return balancedBudget()
         }
 
-        // Unknown / unrecognized SoC and GPU always fall back to the safe CONSTRAINED budget.
-        return constrainedBudget(artCnnTileSize = 256)
+        // RAM-floor safety net (Bryan + Gemini, Dec 17, 2026): an unrecognized
+        // device carrying flagship-class RAM is far more likely next year's
+        // flagship than a budget part, so it lands on BALANCED instead of the
+        // floor — the SM8845 sat in CONSTRAINED for exactly this reason until
+        // it was allow-listed. The net sits BELOW every explicit detection:
+        // the weak-chip checks (Mali G57, Adreno 613) and the low-RAM check
+        // above run first and always win, so known budget hardware (e.g. the
+        // TCL tablet) keeps its CONSTRAINED budget no matter its RAM.
+        return if (totalRamMiB >= FLAGSHIP_RAM_MIB) {
+            balancedBudget()
+        } else {
+            constrainedBudget(artCnnTileSize = 256)
+        }
     }
 
     private fun balancedBudget() = DevicePerformanceBudget(
