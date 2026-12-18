@@ -75,6 +75,11 @@ class InkCurlCrashHandler(
         fun install(context: Context) {
             if (installed != null) return
             val appContext = context.applicationContext
+            // Persist WebGPU breadcrumbs as they are recorded: the ring
+            // buffer is process memory only, and a native kill would take
+            // the evidence with it (crash report #9, Dec 17, 2026).
+            val breadcrumbStore = WebGpuDiagnosticLogStore.fromContext(appContext)
+            WebGpuDiagnosticRingBuffer.shared.setEntrySink { entry -> breadcrumbStore.append(entry) }
             val handler = InkCurlCrashHandler(
                 snapshotStore = ReaderSessionSnapshotStore.fromContext(appContext),
                 reportWriter = CrashReportWriter.fromContext(appContext),

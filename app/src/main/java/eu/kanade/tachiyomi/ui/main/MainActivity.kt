@@ -483,7 +483,20 @@ class MainActivity : BaseActivity() {
                         threadName = "export",
                         throwable = null,
                         snapshot = snapshot,
-                        ringEntries = ca.mpreg.webgpuviewer.diagnostics.WebGpuDiagnosticRingBuffer.shared.snapshot(),
+                        // This process's ring buffer starts empty after a
+                        // native/process kill, so merge in the breadcrumbs
+                        // persisted to disk by the process that died (the
+                        // sink also persists this process's own entries, so
+                        // dedupe keeps each breadcrumb once).
+                        ringEntries = (
+                            eu.kanade.tachiyomi.crash.recovery.WebGpuDiagnosticLogStore
+                                .fromContext(context).readEntries() +
+                                ca.mpreg.webgpuviewer.diagnostics.WebGpuDiagnosticRingBuffer.shared.snapshot()
+                            ).distinct(),
+                        // No crash file exists, so this report is a
+                        // synthesized fallback — label it as one instead of
+                        // letting its blank fields look like lost data.
+                        fallbackNote = eu.kanade.tachiyomi.crash.recovery.CrashReportWriter.FALLBACK_REPORT_NOTE,
                     ),
                 )
             val rendered = eu.kanade.tachiyomi.crash.recovery.CrashReportWriter.renderMarkdown(

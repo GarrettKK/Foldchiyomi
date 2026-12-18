@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.crash.recovery
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -32,6 +33,20 @@ class ReaderSessionSnapshotCodecTest {
         val decoded = ReaderSessionSnapshotCodec.decode(ReaderSessionSnapshotCodec.encode(full))
 
         decoded shouldBe ReaderSessionSnapshotCodec.ParseResult.Ok(full)
+    }
+
+    @Test
+    fun `default-valued fields are serialized instead of omitted`() {
+        // A zero crash counter is real information in a crash report; the
+        // serializer must print it, not drop it as a default (report #9).
+        val defaults = ReaderSessionSnapshot(cleanExit = false)
+
+        val encoded = ReaderSessionSnapshotCodec.encode(defaults)
+
+        encoded shouldContain "\"consecutiveWebGpuCrashes\": 0"
+        encoded shouldContain "\"lastCrashInWebGpu\": false"
+        ReaderSessionSnapshotCodec.decode(encoded) shouldBe
+            ReaderSessionSnapshotCodec.ParseResult.Ok(defaults)
     }
 
     @Test

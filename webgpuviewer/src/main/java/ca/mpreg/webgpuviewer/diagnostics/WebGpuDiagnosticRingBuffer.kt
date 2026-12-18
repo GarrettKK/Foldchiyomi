@@ -38,11 +38,34 @@ class WebGpuDiagnosticRingBuffer(
     private val entries = ArrayDeque<Entry>(CAPACITY)
     private val seenWriteBufferLabels = mutableSetOf<String>()
 
-    fun record(category: Category, label: String, message: String) {
-        synchronized(lock) {
-            if (entries.size == CAPACITY) entries.removeFirst()
-            entries.addLast(Entry(monotonicClockMs(), category, label, message))
+    /**
+     * Optional persistence hook, invoked with each entry as it is recorded.
+     * The buffer itself is process memory only — a native kill takes it with
+     * the process — so the app attaches a disk-backed sink at startup and the
+     * next process can still read the breadcrumbs back. Invoked outside the
+     * lock and failure-isolated: a broken sink never breaks recording.
+     */
+    @Volatile
+    private var entrySink: ((Entry) -> Unit)? = null
+
+    fun setEntrySink(sink: ((Entry) -> Unit)?) {
+        entrySink = sink
+    }
+
+    private fun emitToSink(entry: Entry) {
+        try {
+            entrySink?.invoke(entry)
+        } catch (_: Exception) {
+            // Diagnostics persistence is best-effort; recording must not fail with it.
         }
+    }
+
+    fun record(category: Category, label: String, message: String) {
+        val entry = synchronized(lock) {
+            if (entries.size == CAPACITY) entries.removeFirst()
+            Entry(monotonicClockMs(), category, label, message).also { entries.addLast(it) }
+        }
+        emitToSink(entry)
     }
 
     /**
@@ -53,13 +76,13 @@ class WebGpuDiagnosticRingBuffer(
      * label is captured exactly once.
      */
     fun recordWriteBufferLabel(label: String) {
-        synchronized(lock) {
+        val entry = synchronized(lock) {
             if (!seenWriteBufferLabels.add(label)) return
             if (entries.size == CAPACITY) entries.removeFirst()
-            entries.addLast(
-                Entry(monotonicClockMs(), Category.WRITE_BUFFER, label, "Queue.WriteBuffer label seen"),
-            )
+            Entry(monotonicClockMs(), Category.WRITE_BUFFER, label, "Queue.WriteBuffer label seen")
+                .also { entries.addLast(it) }
         }
+        emitToSink(entry)
     }
 
     /** Oldest-first copy of the current contents. */
