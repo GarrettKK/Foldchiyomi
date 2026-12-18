@@ -52,6 +52,29 @@ class WebGpuDiagnosticLogStoreTest {
     }
 
     @Test
+    fun `trimming rewrites atomically and leaves no temp files behind`(@TempDir dir: File) {
+        val file = File(dir, WebGpuDiagnosticLogStore.FILE_NAME)
+        val store = WebGpuDiagnosticLogStore(file, maxEntries = 3)
+        repeat(6) { i -> store.append(entry(i.toLong(), "label-$i")) }
+
+        store.readEntries().map { it.label } shouldBe listOf("label-3", "label-4", "label-5")
+        // The temp+rename trim never leaves a torn log or stray temp file.
+        dir.listFiles().orEmpty().map { it.name } shouldBe listOf(WebGpuDiagnosticLogStore.FILE_NAME)
+    }
+
+    @Test
+    fun `out-of-order appends read back in recording order`(@TempDir dir: File) {
+        // Concurrent sink deliveries can land adjacent lines swapped; the
+        // monotonic timestamps restore the true recording order on read.
+        val file = File(dir, WebGpuDiagnosticLogStore.FILE_NAME)
+        val store = WebGpuDiagnosticLogStore(file)
+        store.append(entry(20L, "second-recorded"))
+        store.append(entry(10L, "first-recorded"))
+
+        store.readEntries().map { it.label } shouldBe listOf("first-recorded", "second-recorded")
+    }
+
+    @Test
     fun `corrupt lines are skipped and a missing file reads empty`(@TempDir dir: File) {
         val file = File(dir, WebGpuDiagnosticLogStore.FILE_NAME)
         WebGpuDiagnosticLogStore(file).readEntries() shouldBe emptyList()

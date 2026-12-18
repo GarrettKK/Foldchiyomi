@@ -23,10 +23,9 @@ import java.io.File
  * unless the user exports a crash report. All operations are best-effort
  * and never throw: diagnostics must not become a failure mode of their own.
  *
- * Note: `monotonicMs` values come from the recording process's monotonic
- * clock, so entries read back after a restart are ordered correctly
- * relative to each other but their timestamps are not comparable to the
- * new process's clock.
+ * Note: `monotonicMs` values come from the device's since-boot monotonic
+ * clock, so entries stay comparable across process restarts on the same
+ * boot; only a device reboot resets the clock under older entries.
  */
 class WebGpuDiagnosticLogStore(
     private val file: File,
@@ -57,14 +56,45 @@ class WebGpuDiagnosticLogStore(
             } catch (_: Exception) {
                 return emptyList()
             }
-            return lines.mapNotNull { decodeLine(it) }.takeLast(maxEntries)
+            // Stable sort by the recording clock: sink deliveries from
+            // concurrent threads can land adjacent lines out of order, and
+            // the monotonic timestamps restore true recording order (the
+            // clock is since-boot, so this holds across process restarts;
+            // ties and post-reboot entries keep file order).
+            return lines.mapNotNull { decodeLine(it) }
+                .sortedBy { it.monotonicMs }
+                .takeLast(maxEntries)
         }
     }
 
     private fun trimToCap() {
         val lines = file.readLines().filter { it.isNotBlank() }
         if (lines.size > maxEntries) {
-            file.writeText(lines.takeLast(maxEntries).joinToString(separator = "\n", postfix = "\n"))
+            writeAtomically(lines.takeLast(maxEntries).joinToString(separator = "\n", postfix = "\n"))
+        }
+    }
+
+    /**
+     * Temp + fsync + rename, the same shape as [ReaderSessionSnapshotStore]:
+     * a process kill mid-trim must never truncate the live log — that kill
+     * is exactly the event the breadcrumbs exist to explain.
+     */
+    private fun writeAtomically(text: String) {
+        val parent = file.parentFile ?: return
+        parent.mkdirs()
+        val temp = File.createTempFile(file.name, ".tmp", parent)
+        try {
+            temp.outputStream().use { stream ->
+                stream.write(text.toByteArray(Charsets.UTF_8))
+                stream.flush()
+                stream.fd.sync()
+            }
+            if (!temp.renameTo(file)) {
+                file.delete()
+                temp.renameTo(file)
+            }
+        } finally {
+            temp.delete()
         }
     }
 
