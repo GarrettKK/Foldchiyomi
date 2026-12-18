@@ -5,6 +5,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import ca.mpreg.webgpuviewer.renderer.WebGpuAdapterIdentity
 import eu.kanade.domain.base.BasePreferences.PerformanceProfile
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -30,7 +31,10 @@ object SettingsPerformanceScreen : SearchableSettings {
         val basePreferences = remember { graph.basePreferences }
         val readerPreferences = remember { graph.readerPreferences }
 
-        val hardwareBudget = remember(context) { DevicePerformanceProfile.fromContext(context) }
+        val adapterRenderer by WebGpuAdapterIdentity.renderer.collectAsState()
+        val hardwareBudget = remember(context, adapterRenderer) {
+            DevicePerformanceProfile.fromContext(context)
+        }
         val selectedProfile by basePreferences.performanceProfile.collectAsState()
         val resolved = remember(selectedProfile, hardwareBudget) {
             PerformanceProfileResolver.resolve(selectedProfile, hardwareBudget)

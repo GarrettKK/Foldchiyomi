@@ -218,6 +218,7 @@ class WebGpuRenderer {
                             requiredFeatures = @SuppressLint("WrongConstant") requiredFeatures,
                         )
                     )
+                    WebGpuAdapterIdentity.capture(adapter)
                     WebGpuDiagnosticRingBuffer.shared.record(
                         WebGpuDiagnosticRingBuffer.Category.INIT,
                         "init",
