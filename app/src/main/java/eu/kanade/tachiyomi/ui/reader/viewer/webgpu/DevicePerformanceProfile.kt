@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import ca.mpreg.webgpuviewer.renderer.WebGpuAdapterIdentity
 
 /**
  * Hardware-aware performance budgets so InkCurl delivers full-power 120 Hz rendering on
@@ -10,9 +11,9 @@ import android.os.Build
  * memory and frame pacing on 6 GB / lower-GPU TCL NXTPAPER tablets (Adreno 613 / SM4450,
  * Mali-G57 / Helio G99 / G100).
  *
- * Uses Android Context + SoC/hardware identification rather than WebGPU adapter inspection
- * (the vendored WebGPU AAR does not expose GPUAdapter.info), and defaults any unknown or
- * unrecognized SoC/GPU to the safe [DevicePerformanceTier.CONSTRAINED] budget.
+ * Starts with Android SoC, board and RAM; collects adapter identity only after WebGPU
+ * initializes normally. Reader sessions take one snapshot, so late GPU detection can
+ * refine the next session without changing the current reader's hardware budget.
  */
 enum class DevicePerformanceTier {
     FLAGSHIP,
@@ -98,26 +99,48 @@ object DevicePerformanceProfile {
     private val BALANCED_MALI_REGEX = Regex("""mali-g(68|77|78|615|710|715)\b""")
 
     @Volatile
-    private var cachedBudget: DevicePerformanceBudget? = null
+    private var assessmentCache: AssessmentCache? = null
 
     /** Raw inputs [resolve] matched on, exposed so diagnostics can show exactly what detection saw. */
     data class DetectionInputs(
         val socModel: String,
         val hardware: String,
         val totalRamMiB: Long,
+        val gpuRenderer: String? = null,
     )
 
-    fun detectionInputs(context: Context): DetectionInputs = readInputs(context)
+    internal data class Assessment(val inputs: DetectionInputs, val budget: DevicePerformanceBudget)
 
-    fun fromContext(context: Context): DevicePerformanceBudget {
-        cachedBudget?.let { return it }
-        val inputs = readInputs(context)
-        return resolve(
-            totalRamMiB = inputs.totalRamMiB,
-            socModel = inputs.socModel,
-            hardware = inputs.hardware,
-        ).also { cachedBudget = it }
+    internal class AssessmentCache(private val baseline: DetectionInputs) {
+        private var last: Assessment? = null
+
+        @Synchronized
+        fun current(gpuRenderer: String?): Assessment {
+            val renderer = gpuRenderer?.trim()?.takeIf { it.isNotEmpty() }
+            // A reader racing the adapter publication can still pass null; never
+            // let that stale provisional read replace a refined assessment.
+            last?.takeIf { renderer == null || it.inputs.gpuRenderer == renderer }?.let { return it }
+            val inputs = baseline.copy(gpuRenderer = renderer)
+            return Assessment(
+                inputs = inputs,
+                budget = resolve(
+                    totalRamMiB = inputs.totalRamMiB,
+                    gpuRenderer = renderer.orEmpty(),
+                    socModel = inputs.socModel,
+                    hardware = inputs.hardware,
+                ),
+            ).also { last = it }
+        }
     }
+
+    internal fun assessment(context: Context): Assessment {
+        val cache = assessmentCache ?: synchronized(this) {
+            assessmentCache ?: AssessmentCache(readInputs(context)).also { assessmentCache = it }
+        }
+        return cache.current(WebGpuAdapterIdentity.renderer.value)
+    }
+
+    fun fromContext(context: Context): DevicePerformanceBudget = assessment(context).budget
 
     private fun readInputs(context: Context): DetectionInputs {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

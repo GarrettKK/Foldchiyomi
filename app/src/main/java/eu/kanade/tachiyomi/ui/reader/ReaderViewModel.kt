@@ -151,6 +151,10 @@ class ReaderViewModel(
         fun create(@Assisted savedState: SavedStateHandle): ReaderViewModel
     }
 
+    // One immutable hardware budget per reader ViewModel, including viewer replacement
+    // and fold/rotation recreation. A late GPU report is for the next reader session.
+    internal val readerHardwareBudget = DevicePerformanceProfile.fromContext(context)
+
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
 
@@ -630,7 +634,7 @@ class ReaderViewModel(
     private fun maybePreloadNextDownloadedSpread(page: ReaderPage, pages: List<ReaderPage>) {
         // Only downloaded chapters have a spread worth warming on disk
         if (page.chapter.pageLoader !is DownloadPageLoader) return
-        val budget = DevicePerformanceProfile.fromContext(context)
+        val budget = readerHardwareBudget
         if (!isNearChapterEnd(page.index, pages.size, budget.preloadAhead)) return
         val nextChapter = state.value.viewerChapters?.nextChapter ?: return
 

@@ -8,6 +8,59 @@ import org.junit.jupiter.api.Test
 class DevicePerformanceProfileTest {
 
     @Test
+    fun `late hardware GPU refines future sessions without changing the original budget`() {
+        val cache = DevicePerformanceProfile.AssessmentCache(
+            DevicePerformanceProfile.DetectionInputs("unknown", "future-board", 15_360L),
+        )
+
+        val firstReader = cache.current(null).budget
+        assertEquals(DevicePerformanceTier.BALANCED, firstReader.tier)
+        assertEquals(firstReader, cache.current("  ").budget)
+        assertEquals(null, cache.current(null).inputs.gpuRenderer)
+
+        val nextReader = cache.current("Adreno (TM) 829")
+        assertEquals("Adreno (TM) 829", nextReader.inputs.gpuRenderer)
+        assertEquals(DevicePerformanceTier.FLAGSHIP, nextReader.budget.tier)
+        assertEquals(512, nextReader.budget.artCnnTileSize)
+        assertEquals(DevicePerformanceTier.BALANCED, firstReader.tier)
+        assertEquals(384, firstReader.artCnnTileSize)
+        assertEquals(nextReader, cache.current(null))
+    }
+
+    @Test
+    fun `weak chip evidence still wins over a late flagship adapter`() {
+        val cache = DevicePerformanceProfile.AssessmentCache(
+            DevicePerformanceProfile.DetectionInputs("SM4450", "ravelin", 16_384L),
+        )
+        val refined = cache.current("Adreno (TM) 829").budget
+        assertEquals(DevicePerformanceTier.CONSTRAINED, refined.tier)
+        assertEquals(384, refined.artCnnTileSize)
+    }
+
+    @Test
+    fun `weak GPU downgrades future sessions even when the SoC is flagged as flagship`() {
+        val cache = DevicePerformanceProfile.AssessmentCache(
+            DevicePerformanceProfile.DetectionInputs("SM8845", "blanc", 15_195L),
+        )
+        val firstReader = cache.current(null).budget
+        assertEquals(DevicePerformanceTier.FLAGSHIP, firstReader.tier)
+        val refined = cache.current("Mali-G57").budget
+        assertEquals(DevicePerformanceTier.CONSTRAINED, refined.tier)
+        assertEquals(256, refined.artCnnTileSize)
+        assertEquals(512, firstReader.artCnnTileSize)
+    }
+
+    @Test
+    fun `late flagship GPU cannot bypass the low RAM ceiling`() {
+        val cache = DevicePerformanceProfile.AssessmentCache(
+            DevicePerformanceProfile.DetectionInputs("unknown", "unknown", 6_144L),
+        )
+        val refined = cache.current("Adreno (TM) 829").budget
+        assertEquals(DevicePerformanceTier.CONSTRAINED, refined.tier)
+        assertEquals(256, refined.artCnnTileSize)
+    }
+
+    @Test
     fun `razr fold 16gb adreno 829 resolves to flagship budget`() {
         val budget = DevicePerformanceProfile.resolve(
             totalRamMiB = 15_360L,

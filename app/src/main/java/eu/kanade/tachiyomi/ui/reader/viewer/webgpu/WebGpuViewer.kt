@@ -1911,7 +1911,7 @@ open class WebGpuViewer(
     private fun resolvePerformanceBudget(): DevicePerformanceBudget {
         return PerformanceProfileResolver.resolve(
             basePreferences.performanceProfile.get(),
-            DevicePerformanceProfile.fromContext(activity),
+            activity.viewModel.readerHardwareBudget,
         ).effectiveBudget
     }
 

@@ -51,7 +51,7 @@ class AppDiagnosticsCollector(
         sourceOutcomes: List<SourceProbeOutcome> = emptyList(),
         repositoryFacts: List<RepositoryFact> = emptyList(),
     ): DiagnosticsReport {
-        val budget = DevicePerformanceProfile.fromContext(context)
+        val (detectionInputs, budget) = DevicePerformanceProfile.assessment(context)
         val sessionSnapshot = ReaderSessionSnapshotStore.fromContext(context).load()
         val ringEntries = WebGpuDiagnosticRingBuffer.shared.snapshot()
 
@@ -70,7 +70,7 @@ class AppDiagnosticsCollector(
                 appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                 deviceSummary = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})",
                 performanceTier = "${budget.tier.name} (tile=${budget.artCnnTileSize}, preload=${budget.preloadAhead}/${budget.preloadBehind}, cache=${budget.decodedCacheCap})",
-                performanceDetectionInputs = formatDetectionInputs(DevicePerformanceProfile.detectionInputs(context)),
+                performanceDetectionInputs = formatDetectionInputs(detectionInputs),
                 postureSummary = windowState?.let {
                     "${it.widthClass.name}/${it.heightClass.name}, posture=${it.posture.name}, verticalHinge=${it.hasVerticalHinge}, twoPane=${it.canShowTwoPane}"
                 } ?: "unavailable",
@@ -108,7 +108,8 @@ class AppDiagnosticsCollector(
     private fun formatDetectionInputs(inputs: DevicePerformanceProfile.DetectionInputs): String =
         "SoC model: ${inputs.socModel.ifBlank { "unknown" }} · " +
             "Hardware/board: ${inputs.hardware.ifBlank { "unknown" }} · " +
-            "Total RAM: ${inputs.totalRamMiB} MiB"
+            "Total RAM: ${inputs.totalRamMiB} MiB · " +
+            "GPU adapter: ${inputs.gpuRenderer ?: "not reported (provisional)"}"
 
     private fun Extension.NotLoaded.toFact(): NotLoadedExtensionFact = when (val loadReason = reason) {
         is Extension.NotLoaded.Reason.Untrusted -> NotLoadedExtensionFact(
@@ -142,7 +143,7 @@ class AppDiagnosticsCollector(
         windowState: InkCurlWindowState? = null,
         sourceOutcomes: List<SourceProbeOutcome> = emptyList(),
     ): String {
-        val budget = DevicePerformanceProfile.fromContext(context)
+        val (detectionInputs, budget) = DevicePerformanceProfile.assessment(context)
         val sessionSnapshot = ReaderSessionSnapshotStore.fromContext(context).load()
         val ringEntries = WebGpuDiagnosticRingBuffer.shared.snapshot()
 
@@ -150,7 +151,7 @@ class AppDiagnosticsCollector(
             appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             deviceSummary = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})",
             performanceTier = "${budget.tier.name} (tile=${budget.artCnnTileSize}, preload=${budget.preloadAhead}/${budget.preloadBehind}, cache=${budget.decodedCacheCap})",
-            performanceDetectionInputs = formatDetectionInputs(DevicePerformanceProfile.detectionInputs(context)),
+            performanceDetectionInputs = formatDetectionInputs(detectionInputs),
             postureSummary = windowState?.let {
                 "${it.widthClass.name}/${it.heightClass.name}, posture=${it.posture.name}, verticalHinge=${it.hasVerticalHinge}, twoPane=${it.canShowTwoPane}"
             } ?: "unavailable",
