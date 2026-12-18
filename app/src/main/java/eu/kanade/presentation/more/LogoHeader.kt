@@ -11,6 +11,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
@@ -23,10 +25,7 @@ fun LogoHeader(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_mihon),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
+        InkCurlBrandMark(
             modifier = Modifier
                 .padding(iconPadding)
                 .size(64.dp),
@@ -34,4 +33,19 @@ fun LogoHeader(
 
         HorizontalDivider()
     }
+}
+
+@Composable
+internal fun InkCurlBrandMark(modifier: Modifier = Modifier) {
+    val artwork = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        R.drawable.ic_launcher_foreground_night
+    } else {
+        R.drawable.ic_launcher_foreground
+    }
+    Icon(
+        painter = painterResource(artwork),
+        contentDescription = null,
+        tint = Color.Unspecified,
+        modifier = modifier,
+    )
 }
