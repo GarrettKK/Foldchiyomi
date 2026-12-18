@@ -45,7 +45,8 @@ object DevicePerformanceProfile {
     )
 
     private val FLAGSHIP_CHIPS = setOf(
-        "sm8850", // Snapdragon 8 Gen 5 (Motorola Razr Fold 2026)
+        "sm8850", // Snapdragon 8 Elite Gen 5
+        "sm8845", // Snapdragon 8 Gen 5 (Motorola Razr Fold 2026)
         "sm8750", // Snapdragon 8 Elite
         "sm8735", // Snapdragon 8s Gen 4
         "sm8650", // Snapdragon 8 Gen 3
@@ -70,7 +71,8 @@ object DevicePerformanceProfile {
      * not "sm8850"), so the part-number list alone misses them.
      */
     private val FLAGSHIP_PLATFORM_CODENAMES = setOf(
-        "canoe", // SM8850 (Snapdragon 8 Gen 5)
+        "canoe", // SM8850 (Snapdragon 8 Elite Gen 5)
+        "blanc", // SM8845 (Snapdragon 8 Gen 5, as reported by the Razr Fold 2026)
         "sun", // SM8750 (Snapdragon 8 Elite)
         "pineapple", // SM8650 (Snapdragon 8 Gen 3)
         "kalama", // SM8550 (Snapdragon 8 Gen 2)
