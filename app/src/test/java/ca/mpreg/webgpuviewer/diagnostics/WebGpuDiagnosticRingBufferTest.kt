@@ -38,6 +38,32 @@ class WebGpuDiagnosticRingBufferTest {
     }
 
     @Test
+    fun `entry sink receives each recorded entry exactly once`() {
+        var tick = 0L
+        val buffer = WebGpuDiagnosticRingBuffer { ++tick }
+        val sunk = mutableListOf<WebGpuDiagnosticRingBuffer.Entry>()
+        buffer.setEntrySink { sunk.add(it) }
+
+        buffer.record(WebGpuDiagnosticRingBuffer.Category.DEVICE_LOST, "device", "lost")
+        repeat(5) { buffer.recordWriteBufferLabel("tile-uniform") }
+        buffer.recordWriteBufferLabel("bubble-tile-uniform")
+
+        // The deduplicated write-buffer label reaches the sink once, not per call.
+        sunk.map { it.label } shouldBe listOf("device", "tile-uniform", "bubble-tile-uniform")
+        sunk shouldBe buffer.snapshot()
+    }
+
+    @Test
+    fun `a throwing entry sink never breaks recording`() {
+        val buffer = WebGpuDiagnosticRingBuffer { 1L }
+        buffer.setEntrySink { throw RuntimeException("disk full") }
+
+        buffer.record(WebGpuDiagnosticRingBuffer.Category.INIT, "init", "ok")
+
+        buffer.size shouldBe 1
+    }
+
+    @Test
     fun `concurrent writers lose nothing beyond capacity and never corrupt order`() {
         val buffer = WebGpuDiagnosticRingBuffer()
         val threads = 8

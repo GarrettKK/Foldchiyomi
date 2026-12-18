@@ -64,4 +64,70 @@ class CrashReportWriterTest {
         markdown shouldContain "TABLET_WIDE"
         markdown shouldContain "Consecutive WebGPU crashes: 2"
     }
+
+    @Test
+    fun `fallback report states plainly that no exception was captured`() {
+        val writer = CrashReportWriter(File("unused"))
+        val report = writer.buildReport(
+            epochMs = 3_000L,
+            threadName = "export",
+            throwable = null,
+            snapshot = null,
+            ringEntries = emptyList(),
+            fallbackNote = CrashReportWriter.FALLBACK_REPORT_NOTE,
+        )
+
+        (report["exceptionCaptured"] as? kotlinx.serialization.json.JsonPrimitive)?.content shouldBe "false"
+        (report["exceptionNote"] as? kotlinx.serialization.json.JsonPrimitive)?.content shouldBe
+            CrashReportWriter.FALLBACK_REPORT_NOTE
+
+        val markdown = CrashReportWriter.renderMarkdown(report.toString(), "1.8.40")
+        markdown shouldContain "No exception was captured"
+        markdown shouldContain "native crash or system process kill"
+        // No empty exception code block masquerading as lost data.
+        markdown.contains("```\n\n```") shouldBe false
+    }
+
+    @Test
+    fun `report without an exception still explains the blank exception`() {
+        val writer = CrashReportWriter(File("unused"))
+        val report = writer.buildReport(
+            epochMs = 4_000L,
+            threadName = "WebGPU-DeviceLost",
+            throwable = null,
+            snapshot = null,
+            ringEntries = emptyList(),
+        )
+
+        val markdown = CrashReportWriter.renderMarkdown(report.toString(), "1.8.40")
+        markdown shouldContain CrashReportWriter.NO_EXCEPTION_NOTE
+        markdown.contains("```\n\n```") shouldBe false
+    }
+
+    @Test
+    fun `zero consecutive WebGPU crashes is rendered as zero, not blank`() {
+        val writer = CrashReportWriter(File("unused"))
+        val snapshot = ReaderSessionSnapshot(
+            mangaId = 15L,
+            chapterId = 546L,
+            pageIndex = 6,
+            viewerMode = "RIGHT_TO_LEFT/WEBGPU",
+            postureBucket = ReaderPostureBucket.COVER_NARROW,
+            cleanExit = false,
+            consecutiveWebGpuCrashes = 0,
+            timestampUtc = 5_000L,
+            lastCrashInWebGpu = false,
+        )
+        val report = writer.buildReport(
+            epochMs = 5_000L,
+            threadName = "export",
+            throwable = null,
+            snapshot = snapshot,
+            ringEntries = emptyList(),
+            fallbackNote = CrashReportWriter.FALLBACK_REPORT_NOTE,
+        )
+
+        val markdown = CrashReportWriter.renderMarkdown(report.toString(), "1.8.40")
+        markdown shouldContain "Consecutive WebGPU crashes: 0"
+    }
 }

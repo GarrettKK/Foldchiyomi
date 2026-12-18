@@ -17,6 +17,11 @@ object ReaderSessionSnapshotCodec {
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = true
+        // Encode defaults explicitly: a zero counter (e.g.
+        // consecutiveWebGpuCrashes = 0) is real information in a crash
+        // report, and the default kotlinx behaviour of omitting
+        // default-valued fields rendered it as a blank (crash report #9).
+        encodeDefaults = true
     }
 
     private val knownKeys = setOf(

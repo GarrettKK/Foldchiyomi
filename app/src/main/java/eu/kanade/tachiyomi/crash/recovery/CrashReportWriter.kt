@@ -28,11 +28,17 @@ class CrashReportWriter(private val reportsDir: File) {
         throwable: Throwable?,
         snapshot: ReaderSessionSnapshot?,
         ringEntries: List<WebGpuDiagnosticRingBuffer.Entry>,
+        fallbackNote: String? = null,
     ): File? {
         return try {
             reportsDir.mkdirs()
             val file = File(reportsDir, "crash_$epochMs.json")
-            file.writeText(json.encodeToString(JsonElement.serializer(), buildReport(epochMs, threadName, throwable, snapshot, ringEntries)))
+            file.writeText(
+                json.encodeToString(
+                    JsonElement.serializer(),
+                    buildReport(epochMs, threadName, throwable, snapshot, ringEntries, fallbackNote),
+                ),
+            )
             prune()
             file
         } catch (e: Exception) {
@@ -46,10 +52,18 @@ class CrashReportWriter(private val reportsDir: File) {
         throwable: Throwable?,
         snapshot: ReaderSessionSnapshot?,
         ringEntries: List<WebGpuDiagnosticRingBuffer.Entry>,
+        fallbackNote: String? = null,
     ): JsonObject = buildJsonObject {
         put("epochMs", epochMs)
         put("thread", threadName)
         put("exception", throwable?.stackTraceToString() ?: "")
+        put("exceptionCaptured", throwable != null)
+        if (throwable == null) {
+            // Never leave the exception blank without saying why: a report
+            // with no captured exception must not masquerade as a real crash
+            // report with missing data (crash report #9, Dec 17, 2026).
+            put("exceptionNote", fallbackNote ?: NO_EXCEPTION_NOTE)
+        }
         put("crashInWebGpu", CrashRecoveryPolicy.isWebGpuCrash(threadName, throwable))
         if (snapshot != null) {
             put("sessionSnapshot", json.parseToJsonElement(ReaderSessionSnapshotCodec.encode(snapshot)))
@@ -87,6 +101,18 @@ class CrashReportWriter(private val reportsDir: File) {
 
     companion object {
         const val MAX_REPORTS = 5
+
+        /** Note rendered when a report legitimately has no exception (e.g. a Dawn device-lost flush). */
+        const val NO_EXCEPTION_NOTE = "No exception was captured for this report."
+
+        /**
+         * Note for a report synthesized at export time because no crash file
+         * was written: the death happened below the Java layer, so there is
+         * no stack trace to show and the blank sections are expected, not lost.
+         */
+        const val FALLBACK_REPORT_NOTE = "No exception was captured. This report was synthesized at " +
+            "export time because no crash file was written — the process most likely died below " +
+            "the Java layer (native crash or system process kill), so no Java stack trace exists."
 
         fun reportsDir(context: android.content.Context): File = File(context.filesDir, "crash_reports")
 
@@ -136,9 +162,17 @@ class CrashReportWriter(private val reportsDir: File) {
                 appendLine()
                 appendLine("## Exception")
                 appendLine()
-                appendLine("```")
-                appendLine(field("exception"))
-                appendLine("```")
+                val exception = field("exception")
+                if (exception.isBlank()) {
+                    // Say plainly why there is no stack trace instead of
+                    // rendering an empty block that looks like lost data.
+                    val note = field("exceptionNote").ifBlank { NO_EXCEPTION_NOTE }
+                    appendLine("_${note}_")
+                } else {
+                    appendLine("```")
+                    appendLine(exception)
+                    appendLine("```")
+                }
                 appendLine()
                 appendLine("## WebGPU diagnostic ring buffer")
                 appendLine()
