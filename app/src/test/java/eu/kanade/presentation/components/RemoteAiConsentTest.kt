@@ -27,7 +27,7 @@ class RemoteAiConsentTest {
     @Test
     fun `authorize returns the dialog decision and frees the broker`() = runTest {
         val consent = RemoteAiConsent()
-        val result = async { consent.authorize("Google Gemini", prompt, MR.strings.ai_fix_consent_title) }
+        val result = async { consent.authorize("Google Gemini", prompt, MR.strings.ai_consent_title) }
         runCurrent()
 
         val request = consent.pending.value as RemoteAiConsent.ContextRequest
@@ -40,10 +40,10 @@ class RemoteAiConsentTest {
     @Test
     fun `a second request is declined while one is pending`() = runTest {
         val consent = RemoteAiConsent()
-        val first = async { consent.authorize("Google Gemini", prompt, MR.strings.ai_fix_consent_title) }
+        val first = async { consent.authorize("Google Gemini", prompt, MR.strings.ai_consent_title) }
         runCurrent()
 
-        consent.authorize("Google Gemini", prompt, MR.strings.ai_fix_consent_title) shouldBe null
+        consent.authorize("Google Gemini", prompt, MR.strings.ai_consent_title) shouldBe null
 
         (consent.pending.value as RemoteAiConsent.ContextRequest).decision.complete(null)
         first.await() shouldBe null
@@ -53,7 +53,7 @@ class RemoteAiConsentTest {
     fun `authorize left unanswered resolves as a decline instead of hanging`() = runTest {
         val consent = RemoteAiConsent()
 
-        consent.authorize("Google Gemini", prompt, MR.strings.ai_fix_consent_title) shouldBe null
+        consent.authorize("Google Gemini", prompt, MR.strings.ai_consent_title) shouldBe null
         consent.pending.value shouldBe null
     }
 
@@ -61,7 +61,7 @@ class RemoteAiConsentTest {
     fun `authorizeSimple left unanswered resolves as a decline instead of hanging`() = runTest {
         val consent = RemoteAiConsent()
 
-        consent.authorizeSimple("Google Gemini", "Respond with 'OK'", MR.strings.ai_fix_consent_title) shouldBe false
+        consent.authorizeSimple("Google Gemini", "Respond with 'OK'", MR.strings.ai_consent_title) shouldBe false
         consent.pending.value shouldBe null
     }
 }
