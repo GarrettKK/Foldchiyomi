@@ -2,6 +2,7 @@ package eu.kanade.presentation.more.settings.screen
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState as collectAsComposeState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -31,7 +32,7 @@ object SettingsPerformanceScreen : SearchableSettings {
         val basePreferences = remember { graph.basePreferences }
         val readerPreferences = remember { graph.readerPreferences }
 
-        val adapterRenderer by WebGpuAdapterIdentity.renderer.collectAsState()
+        val adapterRenderer by WebGpuAdapterIdentity.renderer.collectAsComposeState()
         val hardwareBudget = remember(context, adapterRenderer) {
             DevicePerformanceProfile.fromContext(context)
         }
