@@ -944,7 +944,11 @@ private fun LibraryHomeHeaderContent(
         val compactMode = maxWidth < 600.dp || LocalDensity.current.fontScale > 1.3f
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = if (viewMode == LibraryViewMode.Shelf) {
+                Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End)
+            } else {
+                Arrangement.spacedBy(8.dp)
+            },
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             // The chips fold away when their view scrolls off the top.
