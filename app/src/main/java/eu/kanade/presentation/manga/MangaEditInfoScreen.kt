@@ -388,6 +388,23 @@ fun MangaEditInfoScreen(
                 },
             )
         }
+        is AiFixUiState.Failed -> {
+            AlertDialog(
+                onDismissRequest = onAiFixDismiss,
+                title = { Text(text = stringResource(MR.strings.ai_fix_with_ai)) },
+                text = {
+                    Text(
+                        text = aiFix.message?.let { stringResource(MR.strings.ai_fix_failed, it) }
+                            ?: stringResource(MR.strings.ai_fix_failed_generic),
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = onAiFixDismiss) {
+                        Text(text = stringResource(MR.strings.action_ok))
+                    }
+                },
+            )
+        }
         is AiFixUiState.Review -> {
             AiFixReviewDialog(
                 state = state,

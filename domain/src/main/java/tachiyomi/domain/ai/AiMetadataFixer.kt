@@ -64,8 +64,14 @@ sealed interface MetadataFixResult {
     /** The request did not answer within the fix deadline; nothing was applied. */
     data object TimedOut : MetadataFixResult
 
-    /** AI is unavailable or the request failed; nothing was applied. */
-    data object Failed : MetadataFixResult
+    /**
+     * AI is unavailable or the request failed; nothing was applied.
+     * [message] carries the underlying failure's own description (e.g. the
+     * Gemini API error) so the UI can show the real reason instead of
+     * mistaking a failure for an empty proposal; null when the failure has
+     * no description of its own (AI simply unavailable).
+     */
+    data class Failed(val message: String?) : MetadataFixResult
 }
 
 const val METADATA_FIX_INSTRUCTIONS = """
@@ -212,7 +218,7 @@ class AiMetadataFixer(
      * prompt — in that case nothing was sent.
      */
     suspend fun propose(current: MangaMetadataSnapshot, authorize: AuthorizeAiContext): MetadataFixResult {
-        if (!engine.isAvailable) return MetadataFixResult.Failed
+        if (!engine.isAvailable) return MetadataFixResult.Failed(null)
         return try {
             val text = sendApprovedAiContext(
                 destination = GEMINI_DESTINATION,
@@ -228,7 +234,7 @@ class AiMetadataFixer(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            MetadataFixResult.Failed
+            MetadataFixResult.Failed(e.message)
         }
     }
 
