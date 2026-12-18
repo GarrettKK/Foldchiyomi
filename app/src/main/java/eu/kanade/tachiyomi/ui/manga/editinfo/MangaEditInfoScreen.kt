@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
 import tachiyomi.domain.ai.AiConsentDeclined
 import tachiyomi.domain.ai.AiMetadataFixer
+import tachiyomi.domain.ai.GEMINI_DESTINATION
 import tachiyomi.domain.ai.MangaMetadataProposal
 import tachiyomi.domain.ai.MangaMetadataSnapshot
 import tachiyomi.domain.ai.MetadataFixResult
@@ -308,7 +309,7 @@ class MangaEditInfoScreen(
          * explains the Settings → AI setup.
          */
         fun fixWithAi() {
-            if (state.value.aiFix is AiFixUiState.Working) return
+            if (aiFixJob?.isActive == true) return
             if (!aiMetadataFixer.isAvailable) {
                 state.update { it.copy(aiFix = AiFixUiState.NeedsSetup) }
                 return
@@ -322,32 +323,37 @@ class MangaEditInfoScreen(
                 genres = current.genres.toGenreList(),
                 status = current.status,
             )
-            state.update { it.copy(aiFix = AiFixUiState.Working) }
             aiFixJob = viewModelScope.launch {
                 try {
-                    val result = aiMetadataFixer.propose(snapshot) { destination, prompt ->
-                        remoteAiConsent.authorize(destination, prompt, MR.strings.ai_fix_consent_title)
+                    // Consent FIRST, while no progress dialog is up: the
+                    // consent dialog is hosted at the activity root, and the
+                    // modal Working dialog — shown first — stacks in front
+                    // of it, leaving its categories and Send button
+                    // unreachable behind the spinner (the request then
+                    // waits on a tap that can never land). Only once the
+                    // reader has approved does Working appear, at the
+                    // moment the send actually starts; propose() re-checks
+                    // the approved selection through the consent gate
+                    // before anything is sent.
+                    val prompt = aiMetadataFixer.buildPrompt(snapshot)
+                    val selected = remoteAiConsent.authorize(
+                        GEMINI_DESTINATION,
+                        prompt,
+                        MR.strings.ai_fix_consent_title,
+                    )
+                    if (selected == null) {
+                        state.update { it.copy(aiFix = AiFixUiState.Idle) }
+                        return@launch
                     }
-                    state.update {
-                        it.copy(
-                            aiFix = when (result) {
-                                is MetadataFixResult.Success ->
-                                    if (result.proposal.isEmpty) {
-                                        AiFixUiState.NoSuggestions
-                                    } else {
-                                        AiFixUiState.Review(result.proposal, result.proposal.fields())
-                                    }
-                                MetadataFixResult.TimedOut -> AiFixUiState.TimedOut
-                                MetadataFixResult.Failed -> AiFixUiState.NoSuggestions
-                            },
-                        )
-                    }
+                    state.update { it.copy(aiFix = AiFixUiState.Working) }
+                    val result = aiMetadataFixer.propose(snapshot) { _, _ -> selected }
+                    state.update { it.copy(aiFix = result.toAiFixUiState()) }
                 } catch (e: AiConsentDeclined) {
                     state.update { it.copy(aiFix = AiFixUiState.Idle) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    state.update { it.copy(aiFix = AiFixUiState.NoSuggestions) }
+                    state.update { it.copy(aiFix = AiFixUiState.Failed(e.message)) }
                 }
             }
         }
@@ -427,6 +433,9 @@ class MangaEditInfoScreen(
         data object NeedsSetup : AiFixUiState
         data object NoSuggestions : AiFixUiState
         data object TimedOut : AiFixUiState
+
+        /** The request failed; [message] is the failure's own reason, when it has one. */
+        data class Failed(val message: String?) : AiFixUiState
 
         /** A proposal awaiting per-field approval; [selected] starts as every proposed field. */
         data class Review(
@@ -523,6 +532,22 @@ internal fun MURecord.toFillSearchResult(): MangaEditInfoScreen.SearchResult =
         type = type.orEmpty(),
         fromMangaUpdatesFill = true,
     )
+
+/**
+ * How a finished fix request lands in the UI. A genuine empty proposal is
+ * "no suggestions"; a failure keeps its own reason and must never be
+ * mistaken for one.
+ */
+internal fun MetadataFixResult.toAiFixUiState(): MangaEditInfoScreen.AiFixUiState = when (this) {
+    is MetadataFixResult.Success ->
+        if (proposal.isEmpty) {
+            MangaEditInfoScreen.AiFixUiState.NoSuggestions
+        } else {
+            MangaEditInfoScreen.AiFixUiState.Review(proposal, proposal.fields())
+        }
+    MetadataFixResult.TimedOut -> MangaEditInfoScreen.AiFixUiState.TimedOut
+    is MetadataFixResult.Failed -> MangaEditInfoScreen.AiFixUiState.Failed(message)
+}
 
 /** Trackers describe status in their own words; map the common ones, else leave his. */
 internal fun publishingStatusToMangaStatus(publishingStatus: String): Long? {

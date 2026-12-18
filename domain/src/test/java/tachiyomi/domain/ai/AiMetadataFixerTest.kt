@@ -84,6 +84,27 @@ class AiMetadataFixerTest {
         return AiMetadataFixer(engine)
     }
 
+    /** A fixer whose transport answers every request with the given HTTP error. */
+    private fun failingFixer(preferences: AiPreferences, code: Int, body: String): AiMetadataFixer {
+        val transport = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                requests.add(chain.request())
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message("Fixture")
+                    .body(body.toResponseBody())
+                    .build()
+            }
+            .build()
+        val network = mockk<NetworkHelper> { every { client } returns OkHttpClient() }
+        val engine = CloudGeminiEngine(network, preferences, familyModeOff()).apply {
+            apiFactory = { GeminiApi(transport) }
+        }
+        return AiMetadataFixer(engine)
+    }
+
     /** A fixer whose transport takes the request and then never answers. */
     private fun blockingFixer(preferences: AiPreferences): AiMetadataFixer {
         val transport = OkHttpClient.Builder()
@@ -215,9 +236,36 @@ class AiMetadataFixerTest {
             authorizeCalled = true
             null
         }
-        assertEquals(MetadataFixResult.Failed, result)
+        assertEquals(MetadataFixResult.Failed(null), result)
         assertFalse(authorizeCalled)
         assertTrue(requests.isEmpty())
+    }
+
+    // runBlocking for the same reason as the approved-request test: the
+    // fixture answers on real OkHttp threads.
+    @Test
+    fun `a Gemini error surfaces as Failed carrying its message`() = runBlocking {
+        val aiFixer = failingFixer(
+            preferences(enabled = true, key = "bad-key"),
+            code = 401,
+            body = """{"error":{"code":401,"status":"UNAUTHENTICATED","message":"API key not valid"}}""",
+        )
+        val result = aiFixer.propose(current, approveAll)
+        val failed = result as? MetadataFixResult.Failed
+        assertTrue(failed != null, "an HTTP 401 must be a failure, not a no-suggestions result: $result")
+        assertTrue(
+            failed!!.message.orEmpty().contains("Gemini did not accept this API key"),
+            "the failure must keep the API error's own message, was: ${failed.message}",
+        )
+    }
+
+    @Test
+    fun `an answer with no usable changes is a Success with an empty proposal`() = runBlocking {
+        val aiFixer = fixer(preferences(enabled = true, key = "key"), "{}")
+        val result = aiFixer.propose(current, approveAll)
+        val success = result as? MetadataFixResult.Success
+        assertTrue(success != null, "a healthy empty answer is a success, not a failure: $result")
+        assertTrue(success!!.proposal.isEmpty)
     }
 
     @Test

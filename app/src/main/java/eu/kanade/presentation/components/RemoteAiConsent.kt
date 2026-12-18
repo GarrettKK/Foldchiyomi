@@ -35,6 +35,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import tachiyomi.domain.ai.RemoteAiContext
 import tachiyomi.domain.ai.RemoteAiPrompt
 import tachiyomi.i18n.*
@@ -48,6 +49,8 @@ import tachiyomi.presentation.core.i18n.stringResource
  * completes the decision. If another request is already pending, new
  * requests are declined immediately. Leaving the screen (pause/dispose)
  * auto-declines, so a request can never be approved after its context is gone.
+ * A request left unanswered past [CONSENT_TIMEOUT_MS] also resolves as a
+ * decline, so no caller can suspend forever on a dialog that never surfaces.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -80,7 +83,10 @@ class RemoteAiConsent {
         val request = ContextRequest(destination, prompt, title)
         if (!pending.compareAndSet(null, request)) return null
         return try {
-            request.decision.await()
+            // Bounded: a consent dialog that can never be reached (e.g.
+            // stacked behind another modal) must resolve as a decline
+            // instead of suspending the caller forever.
+            withTimeoutOrNull(CONSENT_TIMEOUT_MS) { request.decision.await() }
         } finally {
             pending.compareAndSet(request, null)
         }
@@ -90,10 +96,19 @@ class RemoteAiConsent {
         val request = SimpleRequest(destination, promptText, title)
         if (!pending.compareAndSet(null, request)) return false
         return try {
-            request.decision.await()
+            withTimeoutOrNull(CONSENT_TIMEOUT_MS) { request.decision.await() } ?: false
         } finally {
             pending.compareAndSet(request, null)
         }
+    }
+
+    companion object {
+        /**
+         * Ceiling for one consent decision. Generous enough to read the
+         * prompt preview and pick categories; a prompt left unanswered
+         * longer than this is treated as declined.
+         */
+        const val CONSENT_TIMEOUT_MS = 120_000L
     }
 }
 
