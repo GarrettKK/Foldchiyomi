@@ -8,6 +8,7 @@ All notable changes to Foldchiyomi are documented here. For the changes it inher
 - **Bubble zoom size.** A slider for how large a bubble opens, from half the usual size to twice it: **Settings → Reader → Paged → Bubble zoom size**, or the reader's settings sheet. A bubble still never grows past the screen.
 - **Single tap as a bubble zoom gesture**, next to double tap and long press. A tap on a bubble opens it; a tap anywhere else turns the page or opens the menu, as it always did.
 - **Spine shadow.** A soft shadow along the seam of a two-page spread, so the pages read as a book lying open. Off by default: **Settings → Reader → Paged → Spine shadow**, or the reader's settings sheet.
+- **Incognito mode from a source's menu.** The three-dot menu of an open source now turns incognito mode on and off for its extension: the same switch as on the extension's own page, where you'd look for it.
 
 ### Improved
 - **Crop borders now works on two-page spreads.** The outer margins and the top and bottom are trimmed for the pair as a whole, so the artwork fills more of the screen; the seam stays in the middle, on the hinge. It was single-page only before.

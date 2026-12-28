@@ -34,6 +34,9 @@ fun BrowseSourceToolbar(
     onWebViewClick: () -> Unit,
     onHelpClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    /** Whether the source's extension is in incognito mode, or null where it has none. */
+    extensionIncognito: Boolean?,
+    onIncognitoClick: () -> Unit,
     onSearch: (String) -> Unit,
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
@@ -77,6 +80,20 @@ fun BrowseSourceToolbar(
                             AppBar.OverflowAction(
                                 title = stringResource(MR.strings.action_open_in_web_view),
                                 onClick = onWebViewClick,
+                            ),
+                        )
+                    }
+                    if (extensionIncognito != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(
+                                    if (extensionIncognito) {
+                                        MR.strings.action_incognito_extension_off
+                                    } else {
+                                        MR.strings.action_incognito_extension_on
+                                    },
+                                ),
+                                onClick = onIncognitoClick,
                             ),
                         )
                     }

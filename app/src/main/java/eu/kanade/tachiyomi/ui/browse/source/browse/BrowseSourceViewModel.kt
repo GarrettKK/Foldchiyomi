@@ -23,9 +23,11 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.core.preference.asState
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.source.interactor.GetIncognitoState
+import eu.kanade.domain.source.interactor.ToggleIncognito
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.util.removeCovers
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
@@ -77,6 +80,8 @@ class BrowseSourceViewModel(
     private val updateManga: UpdateManga,
     private val addTracks: AddTracks,
     getIncognitoState: GetIncognitoState,
+    private val toggleIncognito: ToggleIncognito,
+    extensionManager: ExtensionManager,
 ) : ViewModel() {
 
     val state: StateFlow<BrowseSourceViewModel.State>
@@ -90,6 +95,24 @@ class BrowseSourceViewModel(
     }
 
     var displayMode by sourcePreferences.sourceDisplayMode.asState(viewModelScope)
+
+    /** The extension this source comes from - null for one that comes from none, as the local source. */
+    private val extensionPackage: StateFlow<String?> = extensionManager.getExtensionPackageAsFlow(sourceId)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * Whether this source's extension is in incognito mode - the switch on the extension's own
+     * page, offered here as well. Null where there is no extension to switch.
+     */
+    val extensionIncognito: StateFlow<Boolean?> =
+        combine(extensionPackage, sourcePreferences.incognitoExtensions.changes()) { pkgName, incognito ->
+            pkgName?.let { it in incognito }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun toggleExtensionIncognito() {
+        val pkgName = extensionPackage.value ?: return
+        toggleIncognito.await(pkgName, extensionIncognito.value != true)
+    }
 
     private val source: Source? get() = state.value.source
 
