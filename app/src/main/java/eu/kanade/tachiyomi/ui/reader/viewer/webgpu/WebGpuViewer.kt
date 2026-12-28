@@ -718,8 +718,10 @@ open class WebGpuViewer(
         /** The decoded image's shape, or null while this page is still a placeholder. */
         internal val aspectRatio: Float?
             get() = (imagePage as? ImagePage.ImageSingle)?.let {
-                val height = it.trimHeight
-                if (it.isDecoded && height > 0) it.trimWidth.toFloat() / height else null
+                // The page's own shape, margins and all: trimmed, a page that is mostly margin -
+                // a chapter title, a single line of text - would pass for a wide one.
+                val height = it.height
+                if (it.isDecoded && height > 0) it.width.toFloat() / height else null
             }
 
         /**
@@ -1014,13 +1016,29 @@ open class WebGpuViewer(
             }
 
             onTap = { offset ->
-                when (config.navigator.getAction(PointF(offset.x, offset.y))) {
-                    NavigationRegion.MENU -> activity.toggleMenu()
-                    NavigationRegion.NEXT -> if (isReversed) moveToPrevious() else moveToNext()
-                    NavigationRegion.PREV -> if (isReversed) moveToNext() else moveToPrevious()
-                    NavigationRegion.RIGHT -> moveRight()
-                    NavigationRegion.LEFT -> moveLeft()
-                    NavigationRegion.NONE -> {}
+                fun tapZone() {
+                    when (config.navigator.getAction(PointF(offset.x, offset.y))) {
+                        NavigationRegion.MENU -> activity.toggleMenu()
+                        NavigationRegion.NEXT -> if (isReversed) moveToPrevious() else moveToNext()
+                        NavigationRegion.PREV -> if (isReversed) moveToNext() else moveToPrevious()
+                        NavigationRegion.RIGHT -> moveRight()
+                        NavigationRegion.LEFT -> moveLeft()
+                        NavigationRegion.NONE -> {}
+                    }
+                }
+                // As the gesture: a tap on a bubble opens it, anywhere else it is the tap it
+                // always was. Not with the menu up, where a tap puts the menu away, nor zoomed
+                // in, where the page is being looked at rather than read through.
+                if (config.bubbleZoom &&
+                    config.bubbleZoomGesture == ReaderPreferences.BubbleZoomGesture.SINGLE_TAP &&
+                    !activity.viewModel.state.value.menuVisible &&
+                    pager.state.getPage(0)?.atHomeScale == true
+                ) {
+                    this@WebGpuViewer.scope.launch {
+                        if (!pager.state.showBubble(offset)) tapZone()
+                    }
+                } else {
+                    tapZone()
                 }
             }
 
@@ -1047,9 +1065,17 @@ open class WebGpuViewer(
             pager.state.bubbleZoomOnDoubleTap =
                 config.bubbleZoomGesture == ReaderPreferences.BubbleZoomGesture.DOUBLE_TAP
             pager.state.panelZoomEnabled = config.panelZoom
+            pager.state.bubbleZoomSize = config.bubbleZoomSize / 100f
         }
         applyBubbleZoom()
         config.bubbleZoomChangedListener = ::applyBubbleZoom
+
+        fun applyGutterShadow() {
+            ImagePage.gutterShadow = config.gutterShadow
+            pager.state.invalidate()
+        }
+        applyGutterShadow()
+        config.gutterShadowChangedListener = ::applyGutterShadow
 
         fun applyDoubleTap() {
             pager.state.doubleTapZoomEnabled = config.doubleTapZoom
@@ -1534,8 +1560,8 @@ open class WebGpuViewer(
             }
             val hdrHeadroom = gainmap?.headroomStops ?: dec.hdrHeadroom
 
-            // Only trim when not animated and not in dual page mode
-            val trimColors = if (!animated && config.imageCropBorders && !isDualPageMode()) {
+            // Only trim when not animated. A spread trims its outer margins - see ImageSpread.
+            val trimColors = if (!animated && config.imageCropBorders) {
                 listOf(
                     floatArrayOf(1f, 1f, 1f),
                     floatArrayOf(0f, 0f, 0f),
@@ -1549,6 +1575,9 @@ open class WebGpuViewer(
             val shown = preview?.takeIf { synchronized(lock) { page.imagePage === it && !it.destroyed } }
             // Only a page the reader hasn't moved re-homes for its trim.
             val wasHome = shown?.atHome == true
+            // In a spread it is the spread that moves, not its side.
+            val shownSpread = shown?.let { synchronized(lock) { spreadOf(page, it) } }
+            val spreadWasHome = shownSpread?.atHome == true
             val firstImage = shown?.image?.also {
                 it.update(firstFrame.image)
                 if (!animated) it.createMipMaps(firstFrame.image)
@@ -1625,7 +1654,14 @@ open class WebGpuViewer(
                         page.preview = null
                         shown.highQuality = true
                         if (animated) shown.startAnimationLoop(frames)
-                        if (wasHome && firstImage.trim != null && !isDualPageMode()) rehome(shown)
+                        if (firstImage.trim != null) {
+                            when {
+                                !isDualPageMode() -> if (wasHome) rehome(shown)
+                                shownSpread != null -> if (spreadWasHome) rehome(shownSpread)
+                                // Alone on screen in dual mode, where pages take no fit anchor.
+                                wasHome -> rehome(shown, anchor = false)
+                            }
+                        }
                         noteIfLone(page)
                         // Bumps frameVersion, so a transition's cached render of the preview is stale.
                         shown.invalidate()
@@ -1664,8 +1700,18 @@ open class WebGpuViewer(
         }
     }
 
-    /** Animates [page] to where a fresh install would place it, e.g. once its trim is known. */
-    private fun rehome(page: ImagePage.ImageSingle) {
+    /** The spread [side] is shown in - [page]'s own, or the one its anchor before it holds. */
+    private fun spreadOf(page: ViewerReaderPage, side: ImagePage): ImagePage.ImageSpread? {
+        if (!isDualPageMode()) return null
+        page.spreadPage?.takeIf { it.left === side || it.right === side }?.let { return it }
+        return (page.prev as? ViewerReaderPage)?.spreadPage?.takeIf { it.left === side || it.right === side }
+    }
+
+    /**
+     * Animates [page] to where a fresh install would place it, e.g. once its trim is known.
+     * [anchor] false leaves out the fit mode's placement, for a page that never had one.
+     */
+    private fun rehome(page: ImagePage.ImageSingle, anchor: Boolean = true) {
         val fromX = page.x
         val fromY = page.y
         val fromScale = page.scale
@@ -1678,7 +1724,7 @@ open class WebGpuViewer(
         page.x = page.homeX
         page.y = page.homeY
         page.scale = page.homeScale
-        if (!applyWideZoomIfNeeded(page)) applyFitModeAnchor(page)
+        if (anchor && !applyWideZoomIfNeeded(page)) applyFitModeAnchor(page)
         val toX = page.x
         val toY = page.y
         val toScale = page.scale

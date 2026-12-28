@@ -494,6 +494,11 @@
     <string name="pref_page_turn_sound_summary">A soft paper flip on every page turn. Follows the system sound volume, so silent mode mutes it</string>
     <string name="bubble_zoom_gesture_double_tap">Double tap</string>
     <string name="bubble_zoom_gesture_long_press">Long press</string>
+    <string name="bubble_zoom_gesture_single_tap">Single tap</string>
+    <string name="pref_bubble_zoom_size">Bubble zoom size</string>
+    <string name="pref_bubble_zoom_size_summary">How large a bubble opens. A bubble never grows past the screen</string>
+    <string name="pref_gutter_shadow">Spine shadow</string>
+    <string name="pref_gutter_shadow_summary">A soft shadow along the seam of a two-page spread, like a book lying open</string>
     <string name="action_shift_spread">Shift spread pages</string>
     <string name="spread_shifted">Spread shifted by one page</string>
     <string name="spread_unshifted">Spread pairing restored</string>

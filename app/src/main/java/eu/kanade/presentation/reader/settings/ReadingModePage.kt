@@ -356,6 +356,17 @@ private fun ColumnScope.WebGpuViewerSettings(viewModel: ReaderSettingsViewModel)
                     )
                 }
             }
+            val numberFormat = remember { NumberFormat.getPercentInstance() }
+            val bubbleZoomSize by viewModel.preferences.bubbleZoomSize.collectAsState()
+            // In steps of ten percent.
+            SliderItem(
+                value = bubbleZoomSize / 10,
+                valueRange = 5..20,
+                label = stringResource(MR.strings.pref_bubble_zoom_size),
+                valueString = numberFormat.format(bubbleZoomSize / 100f),
+                onChange = { viewModel.preferences.bubbleZoomSize.set(it * 10) },
+                pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
         }
         CheckboxItem(
             label = stringResource(MR.strings.pref_panel_zoom),
@@ -391,6 +402,14 @@ private fun ColumnScope.WebGpuViewerSettings(viewModel: ReaderSettingsViewModel)
                 )
             }
         }
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_crop_borders),
+            pref = viewModel.preferences.cropBorders,
+        )
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_gutter_shadow),
+            pref = viewModel.preferences.gutterShadow,
+        )
         return
     }
 

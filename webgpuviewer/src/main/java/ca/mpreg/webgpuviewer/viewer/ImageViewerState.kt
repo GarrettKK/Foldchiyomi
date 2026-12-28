@@ -250,6 +250,18 @@ open class ImageViewerState(var isVertical: Boolean = false, var isReversed: Boo
     var bubbleZoomOnDoubleTap: Boolean = true
 
     /**
+     * How large a bubble opens, as a factor on the size [BubbleZoom] picks by itself: below 1
+     * smaller, above 1 larger.
+     */
+    var bubbleZoomSize: Float = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            // Its bubbles were sized for the old value.
+            sequence = null
+        }
+
+    /**
      * Whether a double tap on artwork zooms to the panel under it - see [zoomToPanel] - rather
      * than zooming in by a fixed step.
      */
@@ -277,7 +289,7 @@ open class ImageViewerState(var isVertical: Boolean = false, var isReversed: Boo
         val h = height
         if (w <= 0 || h <= 0) return false
         val found = withContext(Dispatchers.Default) {
-            runCatching { BubbleZoom.detect(page, w, h, tap.x, tap.y) }
+            runCatching { BubbleZoom.detect(page, w, h, tap.x, tap.y, bubbleZoomSize) }
                 .onFailure { Log.w("ImageViewerState", "Bubble detection failed", it) }
                 .getOrNull()
         } ?: return false
@@ -316,7 +328,7 @@ open class ImageViewerState(var isVertical: Boolean = false, var isReversed: Boo
         val h = height
         val found = if (w > 0 && h > 0) {
             withContext(Dispatchers.Default) {
-                runCatching { BubbleZoom.detect(page, w, h, tap.x, tap.y) }
+                runCatching { BubbleZoom.detect(page, w, h, tap.x, tap.y, bubbleZoomSize) }
                     .onFailure { Log.w("ImageViewerState", "Bubble detection failed", it) }
                     .getOrNull()
             }
@@ -343,7 +355,7 @@ open class ImageViewerState(var isVertical: Boolean = false, var isReversed: Boo
         val h = height
         val found = if (w > 0 && h > 0) {
             withContext(Dispatchers.Default) {
-                runCatching { BubbleZoom.detectAll(page, w, h, isReversed, include = current) }
+                runCatching { BubbleZoom.detectAll(page, w, h, isReversed, include = current, size = bubbleZoomSize) }
                     .onFailure { Log.w("ImageViewerState", "Bubble sequence failed", it) }
                     .getOrDefault(emptyList())
             }

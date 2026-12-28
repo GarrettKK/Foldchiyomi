@@ -30,6 +30,7 @@ import ca.mpreg.webgpuviewer.draw.TextAlign
 import ca.mpreg.webgpuviewer.draw.circle
 import ca.mpreg.webgpuviewer.draw.clear
 import ca.mpreg.webgpuviewer.draw.rect
+import ca.mpreg.webgpuviewer.draw.shade
 import ca.mpreg.webgpuviewer.draw.text
 import ca.mpreg.webgpuviewer.orZero
 import ca.mpreg.webgpuviewer.renderer.Image
@@ -958,6 +959,7 @@ open class ImagePage {
         ): Boolean {
             val covered = super.drawLive(encoder, dst, tiles)
             drawRenderSides(encoder, dst)
+            drawGutter(encoder, dst)
             return covered
         }
 
@@ -966,6 +968,7 @@ open class ImagePage {
         ) {
             super.renderCacheSeed(encoder, tex, tiles)
             drawRenderSides(encoder, tex)
+            drawGutter(encoder, tex)
         }
 
         /** [frameVersion] is the sides' sum, so this page's own has nothing to bump. */
@@ -992,14 +995,60 @@ open class ImagePage {
 
         /**
          * A [Render] side repaints every frame, so [ImageSingle]'s incremental tile blit would
-         * leave it stale for the whole transition. Reseed the slot outright instead.
+         * leave it stale for the whole transition. Reseed the slot outright instead. Likewise
+         * with a [gutterShadow]: tiles blitted over the seam would wipe the shadow under them.
          */
         override fun renderIntoCache(
             encoder: GPUCommandEncoder,
             tex: GPUTexture,
             tiles: TileRenderer,
             identityMatches: Boolean
-        ) = super.renderIntoCache(encoder, tex, tiles, identityMatches && !hasRenderSide)
+        ) = super.renderIntoCache(
+            encoder, tex, tiles, identityMatches && !hasRenderSide && !(gutterShadow && hasBothSides)
+        )
+
+        private val hasBothSides: Boolean
+            get() = left != null && right != null
+
+        /**
+         * The shadow a bound book has along its spine: each page darkens toward the seam, so the
+         * two read as a book lying open rather than two pictures side by side. Only where both
+         * pages are there - a lone page has no spine - and drawn over the pages in a pass of its
+         * own, as [drawRenderSides] is. Baked into a transition's cache as well, so the shadow
+         * turns with its page.
+         */
+        private fun drawGutter(encoder: GPUCommandEncoder, dst: GPUTexture) {
+            if (!gutterShadow || destroyed) return
+            val l = leafRect(dst, true) ?: return
+            val r = leafRect(dst, false) ?: return
+            val targetView = dst.createView()
+            val pass = encoder.beginRenderPass(
+                GPURenderPassDescriptor(
+                    colorAttachments = arrayOf(
+                        GPURenderPassColorAttachment(
+                            view = targetView,
+                            loadOp = LoadOp.Load,
+                            storeOp = StoreOp.Store,
+                            clearValue = GPUColor(0.0, 0.0, 0.0, 0.0)
+                        )
+                    )
+                )
+            )
+            try {
+                Draw.shade(
+                    pass, dst.format,
+                    l[2] - GUTTER_WIDTH * (l[2] - l[0]), l[1], l[2], l[3],
+                    GUTTER_COLOR, darkRight = true,
+                )
+                Draw.shade(
+                    pass, dst.format,
+                    r[0], r[1], r[0] + GUTTER_WIDTH * (r[2] - r[0]), r[3],
+                    GUTTER_COLOR, darkRight = false,
+                )
+            } finally {
+                pass.endAndRelease(targetView)
+            }
+        }
 
         /**
          * Draws each [Render] side into its own half of [dst], after the image sides.
@@ -1120,11 +1169,34 @@ open class ImagePage {
                 return (leftW * leftScale + rightW * rightScale).roundToInt()
             }
 
-        /** Visible height after trim (max of trim heights) */
+        /** Visible height after trim: [yEdges]' span, or the taller side where nothing trims. */
         override val trimHeight: Int
-            get() = max(
+            get() = yEdges(true)?.let { (top, bottom) -> bottom - top } ?: max(
                 (left?.trimHeight ?: 0) * leftScale, (right?.trimHeight ?: 0) * rightScale
             ).roundToInt()
+
+        /**
+         * Whether the spread lays out by its sides' trim. Not while a side is still a [Render]
+         * placeholder: its size is a guess, and the spread is rebuilt once it decodes anyway.
+         */
+        private val trims: Boolean
+            get() = !hasRenderSide &&
+                    (leftSingle?.image?.trim != null || rightSingle?.image?.trim != null)
+
+        /**
+         * How far that side reaches out from the seam once its outer margin is trimmed, in
+         * spread pixels. The inner edge stays whole - a seam is never trimmed.
+         */
+        private fun visibleWidth(isLeft: Boolean): Float {
+            val side = (if (isLeft) left else right) ?: return 0f
+            val image = (side as? ImageSingle)?.image
+            val w = when {
+                image == null -> side.width
+                isLeft -> image.width - (image.trim?.left ?: 0)
+                else -> image.trim?.right ?: image.width
+            }
+            return w * sideScale(side)
+        }
 
         override val isHalfWidth: Boolean
             get() = true
@@ -1136,11 +1208,12 @@ open class ImagePage {
          * difference. Reporting `0..width` regardless let a zoomed-in lone side pan half a page
          * past its own end, and cut off half a page early on the other.
          *
-         * Trim plays no part: a seam is never trimmed, and [trimWidth] folds the outer edges in.
+         * [trimmed] takes each side's outer margin off its end of the span; the seam stays put.
          */
         override fun xEdges(trimmed: Boolean): Pair<Float, Float> {
-            val (leftWidth, rightWidth) = horizontalExtent()
             val anchor = width / 2f
+            if (trimmed && trims) return anchor - visibleWidth(true) to anchor + visibleWidth(false)
+            val (leftWidth, rightWidth) = horizontalExtent()
             return anchor - leftWidth to anchor + rightWidth
         }
 
@@ -1148,13 +1221,34 @@ open class ImagePage {
         override fun restingX(scale: Float): Float = 0f
 
         override fun yEdges(trimmed: Boolean): Pair<Int, Int>? {
-            if (!trimmed) return null
-            val images = listOfNotNull(leftSingle?.image, rightSingle?.image)
-            if (images.all { it.trim == null }) return null
+            if (!trimmed || !trims) return null
             // An untrimmed side contributes its whole extent, so nothing of it is panned past.
-            val trimTop = images.minOf { it.trim?.top ?: 0 }
-            val trimBottom = images.maxOf { it.trim?.bottom ?: it.height }
-            return trimTop to trimBottom
+            // In spread pixels: a shorter side is grown to the taller one's height.
+            var top = Float.MAX_VALUE
+            var bottom = 0f
+            for (side in arrayOf(leftSingle, rightSingle)) {
+                val image = side?.image ?: continue
+                val sideScale = sideScale(side)
+                top = min(top, (image.trim?.top ?: 0) * sideScale)
+                bottom = max(bottom, (image.trim?.bottom ?: image.height) * sideScale)
+            }
+            if (bottom <= top) return null
+            return top.roundToInt() to bottom.roundToInt()
+        }
+
+        /**
+         * With margins trimmed, the spread rests larger: the wider of the two trimmed sides fits
+         * its half, and the trimmed height fits the screen. The seam stays on the middle of the
+         * screen - on a foldable, on the hinge - rather than the trimmed pair being centred.
+         */
+        override fun halfWidthHomeScale(halfWidth: Float, parentHeight: Float): Float {
+            val whole = halfWidthScale(halfWidth, parentHeight)
+            if (!trims) return whole
+            val wide = max(visibleWidth(true), visibleWidth(false))
+            val (top, bottom) = yEdges(true) ?: return whole
+            val tall = (bottom - top).toFloat()
+            if (wide <= 0f || tall <= 0f) return whole
+            return max(whole, min(halfWidth / wide, parentHeight / tall))
         }
 
         /**
@@ -1177,6 +1271,19 @@ open class ImagePage {
 
         /** Default [fadeIn] length. */
         const val FADE_MILLIS = 200
+
+        /**
+         * Whether a two-page spread is drawn with a shadow along its seam - see
+         * [ImageSpread.drawGutter]. One setting for every spread, so it lives here.
+         */
+        @Volatile
+        var gutterShadow: Boolean = false
+
+        /** The shadow's reach into each page, as a fraction of that page's width. */
+        private const val GUTTER_WIDTH = 0.07f
+
+        /** Black, at its darkest - right on the seam - a third opaque. */
+        private const val GUTTER_COLOR = 0x55000000
 
         /** Frame-duration floor: plenty of GIFs declare 0, which spins the loop on delay(0). */
         private const val MIN_FRAME_MILLIS = 10
@@ -1531,6 +1638,14 @@ open class ImagePage {
         return minOf(halfWidth / width, parentHeight / height).coerceAtLeast(0.01f)
     }
 
+    /**
+     * [isHalfWidth]'s [homeScale]: [halfWidthScale], unless the page has margins trimmed and so
+     * can rest larger - [minScale] stays [halfWidthScale] either way, so zooming out still shows
+     * the page whole.
+     */
+    protected open fun halfWidthHomeScale(halfWidth: Float, parentHeight: Float): Float =
+        halfWidthScale(halfWidth, parentHeight)
+
     val atHome: Boolean
         get() = x.closeTo(homeX) && y.closeTo(homeY) && atHomeScale
 
@@ -1544,8 +1659,8 @@ open class ImagePage {
             if (parentWidth <= 0f || parentHeight <= 0f) return 0.01f
 
             if (isHalfWidth) {
-                // Half-width layout: each image fits in half screen, no trim
-                return halfWidthScale(parentWidth / 2f, parentHeight)
+                // Half-width layout: each image fits in half screen
+                return halfWidthHomeScale(parentWidth / 2f, parentHeight)
             }
 
             // Single SINGLE page: fit trim to full screen
