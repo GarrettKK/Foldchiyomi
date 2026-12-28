@@ -2,7 +2,22 @@
 
 All notable changes to Foldchiyomi are documented here. For the changes it inherits from Mihon, see [Mihon's changelog](https://github.com/mihonapp/mihon/blob/main/CHANGELOG.md).
 
-## [v1.8.2] - Unreleased
+## [v1.9.0] - Unreleased
+
+### Added
+- **Bubble zoom size.** A slider for how large a bubble opens, from half the usual size to twice it: **Settings → Reader → Paged → Bubble zoom size**, or the reader's settings sheet. A bubble still never grows past the screen.
+- **Single tap as a bubble zoom gesture**, next to double tap and long press. A tap on a bubble opens it; a tap anywhere else turns the page or opens the menu, as it always did.
+- **Spine shadow.** A soft shadow along the seam of a two-page spread, so the pages read as a book lying open. Off by default: **Settings → Reader → Paged → Spine shadow**, or the reader's settings sheet.
+- **Incognito mode from a source's menu.** The three-dot menu of an open source now turns incognito mode on and off for its extension: the same switch as on the extension's own page, where you'd look for it.
+
+### Improved
+- **Crop borders now works on two-page spreads.** The outer margins and the top and bottom are trimmed for the pair as a whole, so the artwork fills more of the screen; the seam stays in the middle, on the hinge. It was single-page only before.
+- **Page turns commit more naturally** (thanks to [@arprge](https://github.com/arprge)). A slow, deliberate drag past about a third of the page now turns it instead of snapping back, the flick needed is the same on a wide unfolded screen as on a phone, and a cancelled turn no longer overshoots into the page on the other side.
+
+### Fixed
+- **The curl's corner when turning back at an angle** (thanks to [@arprge](https://github.com/arprge)). Pulling a page back diagonally could leave the corner stranded or whip it around; a single page let go at an angle now glides off along that angle.
+
+## [v1.8.2] - 2026-10-27
 
 ### Fixed
 - **The cover on the cover screen crashed the reader** when the phone took the outer screen back and offered it again, as around the notification shade or an app switch: the new window sometimes came before its display. It is now tried again a moment later instead.

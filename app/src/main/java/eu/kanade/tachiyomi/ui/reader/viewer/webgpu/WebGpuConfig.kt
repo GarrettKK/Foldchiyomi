@@ -80,6 +80,15 @@ class WebGpuConfig(
     var panelZoom = false
         private set
 
+    /** In percent - see [ReaderPreferences.bubbleZoomSize]. */
+    var bubbleZoomSize = 100
+        private set
+
+    var gutterShadow = false
+        private set
+
+    var gutterShadowChangedListener: (() -> Unit)? = null
+
     /** Either bubble zoom setting changed. */
     var bubbleZoomChangedListener: (() -> Unit)? = null
 
@@ -200,6 +209,14 @@ class WebGpuConfig(
         readerPreferences.panelZoom.register(
             { panelZoom = it },
             { bubbleZoomChangedListener?.invoke() },
+        )
+        readerPreferences.bubbleZoomSize.register(
+            { bubbleZoomSize = it },
+            { bubbleZoomChangedListener?.invoke() },
+        )
+        readerPreferences.gutterShadow.register(
+            { gutterShadow = it },
+            { gutterShadowChangedListener?.invoke() },
         )
 
         (if (continuous) readerPreferences.webtoonDoubleTapZoomEnabled else readerPreferences.pagerDoubleTapZoomEnabled)

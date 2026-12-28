@@ -29,6 +29,7 @@ Nothing else like it exists right now: page curls in other readers are canned an
 - **Every direction.** Going back plays the same curl in reverse, right-to-left manga is mirrored, and taps or volume keys curl the page from the bottom corner.
 - **Native and fast.** It runs entirely on the GPU (WebGPU via Dawn) inside the reader's own renderer, not as a video overlay or a screenshot trick. That keeps it smooth at your screen's full refresh rate.
 - **Sound, if you like.** A soft paper flip with every turn, off by default. It plays as a system sound, so silent mode keeps it quiet.
+- **A spine, if you like.** A soft shadow along the seam of a two-page spread, off by default, so the two pages read as a book lying open.
 
 It is the default page transition. You can pick another one, or turn animations off, in the reader settings.
 
@@ -44,7 +45,7 @@ The enlarged bubble is upscaled by ArtCNN, a small neural network for line art t
 
 It finds the bubble right on your phone, from the page itself: the light paper inside a dark outline, with lettering in it. That covers most manga, and Western comics' speech bubbles and narration boxes too. Text without a bubble and bubbles with no outline aren't picked up, and there double-tap zooms in as usual.
 
-While a bubble is open, swipe down for the next bubble and up for the previous, in reading order, or tap any bubble to jump to it. Prefer a long press to a double tap? Pick it under **Bubble zoom gesture**. And with **Zoom to panel** on, the same gesture on artwork zooms the page to the panel under it.
+While a bubble is open, swipe down for the next bubble and up for the previous, in reading order, or tap any bubble to jump to it. Prefer a long press or a single tap to a double tap? Pick it under **Bubble zoom gesture**. Bubbles opening too large or too small for you? **Bubble zoom size** sets it. And with **Zoom to panel** on, the same gesture on artwork zooms the page to the panel under it.
 
 Don't want it? Turn it off in **Settings → Reader → Paged → Bubble zoom**, or from the reader's settings sheet.
 

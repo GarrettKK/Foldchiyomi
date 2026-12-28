@@ -202,6 +202,10 @@ internal object BubbleZoom {
     private const val FIT_WIDTH = 0.9f
     private const val FIT_HEIGHT = 0.62f
 
+    /** As [FIT_WIDTH] and [FIT_HEIGHT], for a bubble the reader asked to open larger. */
+    private const val FIT_WIDTH_LARGE = 0.96f
+    private const val FIT_HEIGHT_LARGE = 0.86f
+
     /**
      * The bubble under the tap at ([tapX], [tapY]) - normalised screen coordinates on a
      * [screenWidth] x [screenHeight] surface - or null where there is none to open. Off the GPU
@@ -213,6 +217,8 @@ internal object BubbleZoom {
         screenHeight: Int,
         tapX: Float,
         tapY: Float,
+        /** The reader's own taste on top of the automatic size - see [overlay]. */
+        size: Float = 1f,
     ): BubbleOverlay? {
         val hit = imageAt(page, screenWidth, screenHeight, tapX, tapY) ?: return null
         val image = hit.image
@@ -235,7 +241,7 @@ internal object BubbleZoom {
             openEdge,
         ) ?: return null
 
-        return overlay(page, screenWidth, screenHeight, image, map, imageRect, found)
+        return overlay(page, screenWidth, screenHeight, image, map, imageRect, found, size)
     }
 
     /**
@@ -250,6 +256,8 @@ internal object BubbleZoom {
         rightToLeft: Boolean,
         /** A bubble to place in the order as well - the open one, found by a tap. */
         include: BubbleOverlay? = null,
+        /** As [detect]'s. */
+        size: Float = 1f,
     ): List<BubbleOverlay> {
         class Placed(val overlay: BubbleOverlay, val panel: Int, val top: Int, val bottom: Int, val centerX: Int)
 
@@ -268,7 +276,7 @@ internal object BubbleZoom {
             val panels = PanelZoom.panelOrder(map, rightToLeft)
             val placed = ArrayList<Placed>()
             for (found in findAll(map, openEdge)) {
-                val overlay = overlay(page, screenWidth, screenHeight, image, map, imageRect, found) ?: continue
+                val overlay = overlay(page, screenWidth, screenHeight, image, map, imageRect, found, size) ?: continue
                 val cx = found.x0 + found.width / 2
                 val cy = found.y0 + found.height / 2
                 val panel = panels.indexOfFirst { cx >= it[0] && cx < it[2] && cy >= it[1] && cy < it[3] }
@@ -312,7 +320,14 @@ internal object BubbleZoom {
         return pages.flatten().map { it.overlay }
     }
 
-    /** As [detect]'s tail: the bubble [found] on [image], placed at [imageRect], as an overlay. */
+    /**
+     * As [detect]'s tail: the bubble [found] on [image], placed at [imageRect], as an overlay.
+     *
+     * It grows to fill the screen, up to [MAX_ZOOM]; [size] then scales that - below 1 for a
+     * smaller bubble, above for a larger one, which may take more of the screen but never leaves
+     * it. Whether a bubble is worth opening at all is decided before [size] has its say, so the
+     * setting changes how large bubbles open, not which ones do.
+     */
     private fun overlay(
         page: ImagePage.ImageSingle,
         screenWidth: Int,
@@ -321,6 +336,7 @@ internal object BubbleZoom {
         map: InkMap,
         imageRect: FloatArray,
         found: Found,
+        size: Float = 1f,
     ): BubbleOverlay? {
         // Map pixels to screen.
         val sx = (imageRect[2] - imageRect[0]) / map.width
@@ -333,11 +349,22 @@ internal object BubbleZoom {
         )
         val bubbleWidth = (rect[2] - rect[0]) * screenWidth
         val bubbleHeight = (rect[3] - rect[1]) * screenHeight
-        val zoom = min(
+        val fit = min(
             MAX_ZOOM,
             min(FIT_WIDTH * screenWidth / bubbleWidth, FIT_HEIGHT * screenHeight / bubbleHeight),
         )
-        if (zoom < MIN_ZOOM) return null
+        if (fit < MIN_ZOOM) return null
+        val zoom = when {
+            size > 1f -> max(
+                fit,
+                min(
+                    fit * size,
+                    min(FIT_WIDTH_LARGE * screenWidth / bubbleWidth, FIT_HEIGHT_LARGE * screenHeight / bubbleHeight),
+                ),
+            )
+            size < 1f -> max(fit * size, MIN_ZOOM)
+            else -> fit
+        }
 
         // Opens where it is, pushed back on screen - centred when it takes most of the width.
         fun settle(center: Float, halfSize: Float, margin: Float): Float =

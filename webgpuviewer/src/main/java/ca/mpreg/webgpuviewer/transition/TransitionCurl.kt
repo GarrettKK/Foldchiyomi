@@ -28,6 +28,7 @@ import kotlin.math.min
 import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * A page curl in the manner of Google Play Books: the page is taken by its edge or corner and
@@ -58,6 +59,9 @@ object TransitionCurl : Transition() {
 
     /** How far a tap-driven turn lifts its corner, as a fraction of the sheet's height. */
     private const val AUTO_LIFT = 0.16f
+
+    /** Subtle inward corner bias so grabbing near the top or bottom peels that corner first. */
+    private const val CORNER_BIAS = 0.12f
 
     /** Paper for a face with nothing printed on it, when the page names no colour of its own. */
     private const val PAPER = 0xFFFAFAF7.toInt()
@@ -222,7 +226,8 @@ object TransitionCurl : Transition() {
     /**
      * Where the fold lies. The grabbed point of the outer edge travels with the finger across -
      * which [frac] already tracks one to one - and up or down with it while it is held; let go,
-     * the lift eases out over the settle so the page lands flat.
+     * a spread eases the lift out so the leaf lands flat, while a single page continues gliding
+     * off-screen along its release angle.
      */
     private fun curl(
         sheet: Sheet,
@@ -246,70 +251,171 @@ object TransitionCurl : Transition() {
         // needs twice it, so the corner starts at the finger's pace and gains toward the end.
         val travel = 2f * width
         val pace = min(1f, 1f / travel)
-        val eased = pace * t + (1f - pace) * t * t
-        val px = sx2 - travel * eased
 
         val height = sheet.y2 - sheet.y1
         var grab = if (gesture.auto) sheet.y2 else (pos1.y / dst.height).coerceIn(sheet.y1, sheet.y2)
         if (grab - sheet.y1 < CORNER_SNAP * height) grab = sheet.y1
         if (sheet.y2 - grab < CORNER_SNAP * height) grab = sheet.y2
         val gy = grab * aspect
-
+        val midY = (sy1 + sy2) * 0.5f
+        val p0x = sx2
+        val p0y = gy
         val fingerDy = (pos2.y - pos1.y) / dst.height * aspect
-        val dy = when {
-            gesture.auto -> -AUTO_LIFT * (sy2 - sy1) * sin(PI * t).toFloat()
-            // Eased in, so the curl never starts already lifted.
-            gesture.held -> fingerDy * smoothstep(t / 0.06f)
-            else -> {
-                val release = gesture.releaseFrac
-                if (release == 0f || sign(release) != sign(frac)) {
+
+        fun solveFold(tAt: Float, rawDy: Float, out: FloatArray): Boolean {
+            val easedAt = pace * tAt + (1f - pace) * tAt * tAt
+            val dxEdgeAt = travel * easedAt
+            val pxAt = sx2 - dxEdgeAt
+            var dy = rawDy
+            if (!gesture.auto) {
+                // Subtle inward peel bias near top/bottom grabs so natural thumb arcs don't flip
+                // the curl onto the opposite corner, clamped to the sheet's vertical span.
+                dy = (dy + CORNER_BIAS * (midY - gy) * sin(PI * tAt).toFloat())
+                    .coerceIn(sy1 - gy, sy2 - gy)
+                // Damp fold tilt at small dx so vertical finger movement doesn't whip the corners,
+                // and tighten the cap near t = 0 so an outer corner can't strand past sx2.
+                dy *= dxEdgeAt / (dxEdgeAt + 0.14f * width)
+                val span = if (dy < 0f) sy2 - gy else gy - sy1
+                val angleCap = 0.7f * dxEdgeAt
+                val edgeCap = if (span > 1e-4f) {
+                    min(angleCap, dxEdgeAt * dxEdgeAt / (2f * span))
+                } else {
+                    angleCap
+                }
+                val cap = edgeCap + (angleCap - edgeCap) * smoothstep(tAt / 0.2f)
+                dy = if (cap > 1e-5f) cap * tanh(dy / cap) else 0f
+            }
+            var cx = pxAt
+            var cy = gy + dy
+            // The hinge does not move: the corner stays within its own reach of both ends of it.
+            repeat(3) {
+                for (hy in floatArrayOf(sy1, sy2)) {
+                    val reach = hypot(p0x - sx1, p0y - hy)
+                    val vx = cx - sx1
+                    val vy = cy - hy
+                    val l = hypot(vx, vy)
+                    if (l > reach && l > 0f) {
+                        cx = sx1 + vx * reach / l
+                        cy = hy + vy * reach / l
+                    }
+                }
+            }
+            val dx = p0x - cx
+            val dyc = p0y - cy
+            val dist = hypot(dx, dyc)
+            if (dist < 1e-5f) return false
+            out[0] = (p0x + cx) * 0.5f
+            out[1] = (p0y + cy) * 0.5f
+            out[2] = dx / dist
+            out[3] = dyc / dist
+            out[4] = dist
+            return true
+        }
+
+        val release = gesture.releaseFrac
+        val releasedSameSide = !gesture.auto && !gesture.held &&
+            release != 0f && sign(release) == sign(frac)
+        val tRelease = if (releasedSameSide) turnProgress(release, aIsPage1) else 0f
+
+        // On a single page, the turned sheet exits the screen rather than landing beside a spine.
+        // Glide off-screen along the release diagonal, relaxing only halfway toward vertical so
+        // the corner stays true to the hand's direction without racing the bottom edge off-screen.
+        val fold = FloatArray(5)
+        if (!sheet.dual && releasedSameSide && t > tRelease && tRelease < 1f - 1e-4f) {
+            val rDrag = abs(release).coerceIn(0f, 1f)
+            if (solveFold(tRelease, fingerDy * smoothstep(rDrag / 0.06f), fold)) {
+                val mx0 = fold[0]
+                val my0 = fold[1]
+                val nx0 = fold[2]
+                val ny0 = fold[3]
+                val dist0 = fold[4]
+                val cRel0 = mx0 * nx0 + my0 * ny0
+
+                val eps = 1e-3f
+                val tPrev = max(0f, tRelease - eps)
+                val dragPrev = if (aIsPage1) tPrev else (1f - tPrev).coerceIn(0f, 1f)
+                val dcDtHeld = if (tRelease > eps &&
+                    solveFold(tPrev, fingerDy * smoothstep(dragPrev / 0.06f), fold)
+                ) {
+                    val cPrev = fold[0] * nx0 + fold[1] * ny0
+                    min(0f, (cRel0 - cPrev) / (tRelease - tPrev))
+                } else {
+                    -width * (pace + 2f * (1f - pace) * tRelease) * nx0
+                }
+
+                val u = ((t - tRelease) / (1f - tRelease)).coerceIn(0f, 1f)
+                val nyEnd = ny0 * 0.5f
+                val nxEnd = sqrt(max(1f - nyEnd * nyEnd, 1e-6f))
+                val ny = ny0 * (1f - 0.5f * u * u)
+                val nx = sqrt(max(1f - ny * ny, 1e-6f))
+
+                val rRelScale = 1f - smoothstep((tRelease - 0.8f) / 0.2f)
+                val rMax = RADIUS * max(width, 0.3f) * rRelScale
+                val backMax = PI.toFloat() * rMax * 0.5f
+                val dSheetMinEnd = sx1 * nxEnd + (if (nyEnd < 0f) sy2 else sy1) * nyEnd
+                val dScreenMinEnd = (if (nyEnd < 0f) aspect else 0f) * nyEnd
+                val cEnd = min(
+                    dSheetMinEnd - backMax - 0.035f,
+                    0.5f * (dSheetMinEnd + dScreenMinEnd) - 0.04f,
+                )
+
+                val cRelAtEnd = mx0 * nxEnd + my0 * nyEnd
+                val totalShift = min(0f, cEnd - cRelAtEnd)
+                val shift = if (totalShift >= 0f) {
                     0f
                 } else {
-                    val tRelease = turnProgress(release, aIsPage1)
-                    val envelope = when {
-                        t <= tRelease -> if (tRelease > 1e-4f) t / tRelease else 0f
-                        else -> if (tRelease < 1f - 1e-4f) (1f - t) / (1f - tRelease) else 0f
-                    }
-                    fingerDy * smoothstep(tRelease / 0.06f) * envelope
+                    val s0 = ((-dcDtHeld) * (1f - tRelease) / max(-totalShift, 1e-4f))
+                        .coerceIn(0.15f, 1.5f)
+                    val fu = s0 * u + (1f - s0) * u * u
+                    totalShift * fu
                 }
+
+                val mx = mx0 + nx * shift
+                val my = my0 + ny * shift
+                val dist = dist0 + 2f * abs(shift)
+                val radius = max(min(rMax, dist * 0.2f * rRelScale), 1e-4f)
+                val liftFade = if (tRelease > 0.9f) 1f - smoothstep((t - 0.9f) / 0.1f) else 1f
+                val lift = smoothstep(t / 0.05f) * liftFade
+                val back = PI.toFloat() * radius * 0.5f
+                return Curl(mx - nx * back, my - ny * back, nx, ny, radius, lift)
             }
         }
 
-        val p0x = sx2
-        val p0y = gy
-        var cx = px
-        var cy = gy + dy
-        // The hinge does not move: the corner stays within its own reach of both ends of it.
-        repeat(3) {
-            for (hy in floatArrayOf(sy1, sy2)) {
-                val reach = hypot(p0x - sx1, p0y - hy)
-                val vx = cx - sx1
-                val vy = cy - hy
-                val l = hypot(vx, vy)
-                if (l > reach && l > 0f) {
-                    cx = sx1 + vx * reach / l
-                    cy = hy + vy * reach / l
+        val drag = abs(frac).coerceIn(0f, 1f)
+        val rawDy = when {
+            gesture.auto -> -AUTO_LIFT * (sy2 - sy1) * sin(PI * t).toFloat()
+            // Eased in from the start of the drag, so the curl never starts already lifted.
+            gesture.held -> fingerDy * smoothstep(drag / 0.06f)
+            !releasedSameSide -> 0f
+            else -> {
+                val rDrag = abs(release).coerceIn(0f, 1f)
+                val envelope = when {
+                    t <= tRelease -> if (tRelease > 1e-4f) t / tRelease else 0f
+                    tRelease < 1f - 1e-4f -> {
+                        val u = (t - tRelease) / (1f - tRelease)
+                        1f - u * u
+                    }
+                    else -> 0f
                 }
+                fingerDy * smoothstep(rDrag / 0.06f) * envelope
             }
         }
 
         val lift = smoothstep(t / 0.05f) * (1f - smoothstep((t - 0.9f) / 0.1f))
-        val dx = p0x - cx
-        val dyc = p0y - cy
-        val dist = hypot(dx, dyc)
-        if (dist < 1e-5f) {
+        if (!solveFold(t, rawDy, fold)) {
             // Lying flat: a fold past the far edge leaves the whole sheet where it is.
             return Curl(sx2 + 10f, 0f, 1f, 0f, 1e-4f, 0f)
         }
-        val nx = dx / dist
-        val ny = dyc / dist
+        val mx = fold[0]
+        val my = fold[1]
+        val nx = fold[2]
+        val ny = fold[3]
+        val dist = fold[4]
         // Rolled tightest never: large enough to read as paper, small enough to land flat.
         val radius = max(
             min(RADIUS * max(width, 0.3f), dist * 0.2f) * (1f - smoothstep((t - 0.8f) / 0.2f)),
             1e-4f,
         )
-        val mx = (p0x + cx) * 0.5f
-        val my = (p0y + cy) * 0.5f
         val back = PI.toFloat() * radius * 0.5f
         return Curl(mx - nx * back, my - ny * back, nx, ny, radius, lift)
     }

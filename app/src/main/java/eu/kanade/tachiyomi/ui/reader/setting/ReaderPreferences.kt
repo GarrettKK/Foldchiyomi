@@ -231,6 +231,12 @@ class ReaderPreferences(
     val bubbleZoomGesture: Preference<BubbleZoomGesture> =
         preferenceStore.getEnum("webgpu_bubble_zoom_gesture", BubbleZoomGesture.DOUBLE_TAP)
 
+    /** How large a bubble opens, in percent of the size picked for it. */
+    val bubbleZoomSize: Preference<Int> = preferenceStore.getInt("webgpu_bubble_zoom_size", 100)
+
+    /** A shadow along the seam of a two-page spread, as an open book has. */
+    val gutterShadow: Preference<Boolean> = preferenceStore.getBoolean("webgpu_gutter_shadow", false)
+
     /** A soft paper flip on every page turn. */
     val pageTurnSound: Preference<Boolean> = preferenceStore.getBoolean("webgpu_page_turn_sound", false)
 
@@ -308,6 +314,9 @@ class ReaderPreferences(
 
         /** A long press that finds no bubble opens the page's menu, as it always has. */
         LONG_PRESS(MR.strings.bubble_zoom_gesture_long_press),
+
+        /** A tap that finds no bubble does what a tap there always did: turns the page, or the menu. */
+        SINGLE_TAP(MR.strings.bubble_zoom_gesture_single_tap),
     }
 
     enum class DualPageView(val titleRes: StringResource) {

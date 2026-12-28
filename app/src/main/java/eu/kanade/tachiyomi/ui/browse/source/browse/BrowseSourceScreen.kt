@@ -80,6 +80,7 @@ data class BrowseSourceScreen(
                 create(sourceId = sourceId, listingQuery = listingQuery)
             }
         val state by viewModel.state.collectAsState()
+        val extensionIncognito by viewModel.extensionIncognito.collectAsState()
 
         val navigator = LocalNavigator.currentOrThrow
         val navigateUp: () -> Unit = {
@@ -141,6 +142,8 @@ data class BrowseSourceScreen(
                         onWebViewClick = onWebViewClick,
                         onHelpClick = onHelpClick,
                         onSettingsClick = { navigator.push(SourcePreferencesScreen(sourceId)) },
+                        extensionIncognito = extensionIncognito,
+                        onIncognitoClick = viewModel::toggleExtensionIncognito,
                         onSearch = viewModel::search,
                     )
 
