@@ -6,6 +6,7 @@ All notable changes to Foldchiyomi are documented here. For the changes it inher
 
 ### Fixed
 - **The app crashed when a source answered with an HTTP error**, with extensions that read the error's status code: browsing or searching such a source closed the app instead of showing the error. The release build had stripped that part of the extension API as unused. It was there in earlier versions too.
+- **Extensions that run JavaScript** would have crashed the same way: the script engine they call was stripped as well.
 
 ## [v1.9.0] - 2026-12-28
 
