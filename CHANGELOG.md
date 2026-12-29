@@ -2,7 +2,13 @@
 
 All notable changes to Foldchiyomi are documented here. For the changes it inherits from Mihon, see [Mihon's changelog](https://github.com/mihonapp/mihon/blob/main/CHANGELOG.md).
 
-## [v1.9.0] - Unreleased
+## [v1.9.1] - 2026-12-29
+
+### Fixed
+- **The app crashed when a source answered with an HTTP error**, with extensions that read the error's status code: browsing or searching such a source closed the app instead of showing the error. The release build had stripped that part of the extension API as unused. It was there in earlier versions too.
+- **Extensions that run JavaScript** would have crashed the same way: the script engine they call was stripped as well.
+
+## [v1.9.0] - 2026-12-28
 
 ### Added
 - **Bubble zoom size.** A slider for how large a bubble opens, from half the usual size to twice it: **Settings → Reader → Paged → Bubble zoom size**, or the reader's settings sheet. A bubble still never grows past the screen.
