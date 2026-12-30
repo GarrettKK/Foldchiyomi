@@ -325,6 +325,9 @@ class ReaderPreferences(
 
         /** On a screen at least tablet-wide: a foldable unfolded, not on its cover screen. */
         UNFOLDED(MR.strings.dual_page_view_unfolded),
+
+        /** As [UNFOLDED], but one page while it is held in portrait. */
+        UNFOLDED_LANDSCAPE(MR.strings.dual_page_view_unfolded_landscape),
         WIDE(MR.strings.dual_page_view_wide),
     }
 

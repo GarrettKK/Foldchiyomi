@@ -561,6 +561,7 @@
     <string name="dual_page_view_always">Always</string>
     <string name="dual_page_view_wide">When wide</string>
     <string name="dual_page_view_unfolded">When unfolded</string>
+    <string name="dual_page_view_unfolded_landscape">When unfolded in landscape</string>
     <string name="pref_ask_reading_mode">Ask for each new series</string>
     <string name="pref_ask_reading_mode_summary">Pick the reading mode the first time you open a series</string>
     <string name="first_reading_mode_title">How does this series read?</string>
