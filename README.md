@@ -17,7 +17,7 @@
   <img src="./.github/assets/demo.webp" alt="Turning manga pages on an unfolded foldable with Foldchiyomi's page curl" width="360"/>
 </p>
 
-Foldchiyomi is an unofficial fork of [Mihon](https://github.com/mihonapp/mihon), the manga reader, tuned for foldable phones and tablets. Unfold your phone and you get a two-page spread; fold it and the cover screen goes back to one page. Turn a page and it curls like a real one.
+Foldchiyomi is an unofficial fork of [Mihon](https://github.com/mihonapp/mihon), the manga reader, tuned for foldable phones and tablets. Unfold your phone and you get a two-page spread; fold it and the cover screen goes back to one page. Rather have two pages only while the open phone lies on its side? **Dual page view** has that too. Turn a page and it curls like a real one.
 
 Nothing else like it exists right now: page curls in other readers are canned animations, and none of them turn a two-page spread like a book. Here the page follows your finger.
 
