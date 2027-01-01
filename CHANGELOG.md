@@ -2,6 +2,11 @@
 
 All notable changes to Foldchiyomi are documented here. For the changes it inherits from Mihon, see [Mihon's changelog](https://github.com/mihonapp/mihon/blob/main/CHANGELOG.md).
 
+## [v1.10.0] - 2027-01-01
+
+### Added
+- **Dual page view: When unfolded in landscape** (thanks to [@daningalltombs](https://github.com/daningalltombs)). Two pages only on the inner screen held on its side; one page when it is upright, and on the cover screen either way up. "When unfolded" goes by width alone, so it also showed two pages upright, and "When wide" showed two on a cover screen turned on its side. Pick it under the reader's settings, **Dual page view**. The default is still "When unfolded".
+
 ## [v1.9.2] - 2027-01-01
 
 ### Fixed
