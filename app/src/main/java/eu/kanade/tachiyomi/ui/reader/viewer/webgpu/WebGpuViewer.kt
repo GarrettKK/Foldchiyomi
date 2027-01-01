@@ -88,6 +88,13 @@ private const val STREAM_BATCH_MS = 33L
  */
 private const val UNFOLDED_MIN_WIDTH_DP = 600
 
+/**
+ * Whether a viewport is an unfolded screen held in landscape. Goes by the height, the short edge
+ * there: a cover screen on its side can be as wide as an unfolded one, but not as tall.
+ */
+internal fun isUnfoldedLandscape(widthDp: Float, heightDp: Float): Boolean =
+    widthDp > heightDp && heightDp >= UNFOLDED_MIN_WIDTH_DP
+
 open class WebGpuViewer(
     val activity: ReaderActivity,
     val isReversed: Boolean,
@@ -829,6 +836,18 @@ open class WebGpuViewer(
                     activity.resources.configuration.screenWidthDp.toFloat()
                 }
                 widthDp >= UNFOLDED_MIN_WIDTH_DP
+            }
+            // Live, with the window standing in, as UNFOLDED.
+            ReaderPreferences.DualPageView.UNFOLDED_LANDSCAPE -> {
+                val width = pager.state.width
+                val height = pager.state.height
+                if (width > 0 && height > 0) {
+                    val density = activity.resources.displayMetrics.density
+                    isUnfoldedLandscape(width / density, height / density)
+                } else {
+                    val window = activity.resources.configuration
+                    isUnfoldedLandscape(window.screenWidthDp.toFloat(), window.screenHeightDp.toFloat())
+                }
             }
             ReaderPreferences.DualPageView.WIDE -> {
                 val width = pager.state.width
