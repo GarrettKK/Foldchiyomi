@@ -53,6 +53,7 @@ import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -186,10 +187,20 @@ internal object BubbleZoom {
     /** Map pixels added around the bubble, so its own outline comes with it. */
     private const val OUTLINE = 2
 
-    /** What [lettered] asks of a bubble found for the sequence: marks, how alike, and in a row. */
+    /** What [lettered] asks of a bubble found for the sequence: marks, how alike, and in a line. */
     private const val MIN_LETTERS = 3
     private const val LETTER_UNIFORMITY = 0.5f
     private const val MIN_ROW = 3
+
+    /**
+     * Lettering stands clear of its bubble's outline. What fills a patch of artwork runs right up
+     * to it: the hatching on a newspaper, the pattern of a kimono, the speckle on a paper door.
+     * [RING] is how wide a band inside the outline is looked at, as a share of the page's height,
+     * and [MAX_RING_INK] the most of a bubble's ink that may lie in it - a line or two of tight
+     * lettering gets that close, a texture puts a third of itself there or more.
+     */
+    private const val RING = 0.007f
+    private const val MAX_RING_INK = 0.15f
 
     /** Room around the bubble's bounds for [CLOSE] and [OUTLINE] to grow into. */
     private const val PAD = 4
@@ -597,11 +608,29 @@ internal object BubbleZoom {
         val compactness = 64f * closedArea / (Math.PI.toFloat() * edges * edges)
         if (compactness < MIN_COMPACTNESS) return null
 
+        // Written in the middle of it, as lettering is, rather than all the way to the edge, as
+        // a texture is. The seam side of a spread's page is a cut, not an outline: a bubble
+        // running over it may well have its lettering there.
+        val rim = BooleanArray(outW * outH) {
+            val mx = ox + it % outW
+            closedOutside[it] && !(openEdge == LEFT_EDGE && mx < 0) && !(openEdge == RIGHT_EDGE && mx >= w)
+        }
+        val ring = grow(rim, outW, outH, ringWidth(w, h), dilate = true)
+        var ringInk = 0
+        for (i in shape.indices) if (ring[i] && !outside[i] && !shape[i]) ringInk++
+        if (ringInk > MAX_RING_INK * (filledArea - paperArea)) return null
+
         // Grown by the outline.
         val grown = grow(BooleanArray(outW * outH) { !closedOutside[it] }, outW, outH, OUTLINE, dilate = true)
         val mask = ByteArray(outW * outH) { if (grown[it]) 0xFF.toByte() else 0 }
         return Found(ox, oy, outW, outH, soften(mask, outW, outH))
     }
+
+    /**
+     * [RING] in map pixels. A page's height is the measure, and a map that is wider than a page
+     * - two pages in one image - or narrower - a strip - counts as the page it would hold.
+     */
+    private fun ringWidth(w: Int, h: Int): Int = max(2, (RING * min(h, w * 3 / 2)).roundToInt())
 
     /** What of a [w] x [h] frame can be reached from its border without crossing [shape]. */
     private fun outsideOf(shape: BooleanArray, w: Int, h: Int): BooleanArray {
@@ -688,26 +717,33 @@ internal object BubbleZoom {
 
     /**
      * Whether the marks inside the bubble read as lettering: at least [MIN_LETTERS] of them,
-     * most about one height, and at least three side by side in a row. A face has an eye or
-     * two, a glove a few long strokes; a line of text has neither's shape.
+     * most about one height, and at least [MIN_ROW] in a line - side by side where it is written
+     * in rows, one under another where it is written in columns. A face has an eye or two, a
+     * glove a few long strokes; a line of text has neither's shape.
      */
     private fun lettered(paper: BooleanArray, outside: BooleanArray, w: Int, h: Int): Boolean {
         val seen = BooleanArray(w * h)
         val queue = IntArray(w * h)
         val heights = ArrayList<Int>()
-        val centers = ArrayList<Float>()
+        val widths = ArrayList<Int>()
+        val rowCenters = ArrayList<Float>()
+        val columnCenters = ArrayList<Float>()
         for (start in paper.indices) {
             if (paper[start] || outside[start] || seen[start]) continue
             var head = 0
             var tail = 0
             seen[start] = true
             queue[tail++] = start
+            var x0 = w
+            var x1 = -1
             var y0 = h
             var y1 = -1
             while (head < tail) {
                 val i = queue[head++]
                 val x = i % w
                 val y = i / w
+                if (x < x0) x0 = x
+                if (x > x1) x1 = x
                 if (y < y0) y0 = y
                 if (y > y1) y1 = y
                 for (n in intArrayOf(
@@ -724,29 +760,35 @@ internal object BubbleZoom {
             // A speck is not a letter.
             if (tail < 3) continue
             heights += y1 - y0 + 1
-            centers += (y0 + y1) * 0.5f
+            widths += x1 - x0 + 1
+            rowCenters += (y0 + y1) * 0.5f
+            columnCenters += (x0 + x1) * 0.5f
         }
         if (heights.size < MIN_LETTERS) return false
         val median = heights.sorted()[heights.size / 2].toFloat()
         val alike = heights.count { it >= 0.5f * median && it <= 1.7f * median }
         if (alike < LETTER_UNIFORMITY * heights.size) return false
-        // Rows: marks whose centres sit within most of a letter's height of each other.
-        val order = centers.indices.sortedBy { centers[it] }
-        var longestRow = 0
-        var rowStart = 0
-        var rowSum = 0f
-        var rowCount = 0
-        for (i in order) {
-            if (rowCount > 0 && abs(centers[i] - rowSum / rowCount) > 0.6f * median) {
-                longestRow = max(longestRow, rowCount)
-                rowSum = 0f
-                rowCount = 0
+        // In a line: across for lettering written in rows, down for lettering written in columns.
+        val across = longestLine(rowCenters, 0.6f * median)
+        val down = longestLine(columnCenters, 0.6f * widths.sorted()[widths.size / 2])
+        return max(across, down) >= MIN_ROW
+    }
+
+    /** The most of [centers] that sit within [reach] of each other: the longest line of marks. */
+    private fun longestLine(centers: List<Float>, reach: Float): Int {
+        var longest = 0
+        var sum = 0f
+        var count = 0
+        for (center in centers.sorted()) {
+            if (count > 0 && abs(center - sum / count) > reach) {
+                longest = max(longest, count)
+                sum = 0f
+                count = 0
             }
-            rowSum += centers[i]
-            rowCount++
+            sum += center
+            count++
         }
-        longestRow = max(longestRow, rowCount)
-        return longestRow >= MIN_ROW
+        return max(longest, count)
     }
 
     /** Size of the largest connected mark inside the bubble: filled in, but not its paper. */
