@@ -2,6 +2,12 @@
 
 All notable changes to Foldchiyomi are documented here. For the changes it inherits from Mihon, see [Mihon's changelog](https://github.com/mihonapp/mihon/blob/main/CHANGELOG.md).
 
+## [v1.9.2] - 2027-01-01
+
+### Fixed
+- **Bubble zoom opening things that aren't bubbles**: a newspaper in someone's hands, the pattern of a kimono, a paper door. A bubble's lettering stands clear of its outline, while a texture runs right up to it, and that is now how the two are told apart. Measured on 214 manga pages with their text marked up: of the stops the swipe sequence made, 29% held no text before and 3% do now, and a tap that misses the bubbles opens something else about a quarter as often. Faces are most of what still gets through.
+- **The swipe sequence skipping bubbles written top to bottom**, as Japanese and Chinese are. It looked for letters side by side in a row and passed over columns. On the same pages it now stops on 45% more bubbles.
+
 ## [v1.9.1] - 2026-12-29
 
 ### Fixed
